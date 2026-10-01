@@ -8,16 +8,27 @@ allowed-tools: Bash, Glob, Grep
 
 Read it off the project instead of assuming a stack. The build file that exists tells you the runner:
 
-| Marker file                     | Runner | All              | One module / package       | One test                                             |
-| ------------------------------- | ------ | ---------------- | -------------------------- | ---------------------------------------------------- |
-| `gradlew`, `build.gradle(.kts)` | Gradle | `./gradlew test` | `./gradlew :<module>:test` | `./gradlew test --tests "fully.qualified.ClassName"` |
-| `pom.xml`                       | Maven  | `./mvnw test`    | `./mvnw -pl <module> test` | `./mvnw test -Dtest=ClassName`                       |
+| Marker file                     | Runner     | All              | One module / package       | One test                                             |
+| ------------------------------- | ---------- | ---------------- | -------------------------- | ---------------------------------------------------- |
+| `gradlew`, `build.gradle(.kts)` | Gradle     | `./gradlew test` | `./gradlew :<module>:test` | `./gradlew test --tests "fully.qualified.ClassName"` |
+| `pom.xml`                       | Maven      | `./mvnw test`    | `./mvnw -pl <module> test` | `./mvnw test -Dtest=ClassName`                       |
+| `package.json`                  | npm script | `npm test`       | `npm test -w <workspace>`  | `npm test -- <path-or-pattern>`                      |
+| `pyproject.toml`, `pytest.ini`  | pytest     | `pytest`         | `pytest <dir>`             | `pytest <file>::<test>`                              |
+| `go.mod`                        | go         | `go test ./...`  | `go test ./<pkg>/...`      | `go test -run <TestName> ./<pkg>`                    |
+| `Cargo.toml`                    | cargo      | `cargo test`     | `cargo test -p <crate>`    | `cargo test <name>`                                  |
 
 ```bash
-ls gradlew build.gradle.kts build.gradle pom.xml 2>/dev/null
+ls gradlew build.gradle.kts build.gradle pom.xml package.json pyproject.toml go.mod Cargo.toml 2>/dev/null
 ```
 
-If several markers exist (a monorepo with multiple services), run the one that covers the changed
+For `package.json`, read the actual scripts — the test command is whatever the project defined, and the
+underlying runner (vitest, jest, playwright) changes how you pass a filter:
+
+```bash
+node -e "console.log(require('./package.json').scripts)"
+```
+
+If several markers exist (a monorepo with a server and a web app), run the one that covers the changed
 files, not everything.
 
 ## Step 2 — Pick the Narrowest Scope
@@ -27,7 +38,11 @@ care about.
 
 ```bash
 git diff --name-only HEAD          # uncommitted work
-git diff --name-only origin/HEAD...HEAD   # this branch
+
+# this branch — resolve the base rather than assuming `origin/HEAD` is set; it usually isn't in a CI clone
+BASE=$(git ls-remote --heads origin develop development dev | sed 's#.*refs/heads/##' | head -1)
+BASE=${BASE:-$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)}
+git diff --name-only "origin/${BASE:-main}...HEAD"
 ```
 
 One source file changed → run its test file. One module → that module. Broad or unclear → everything.
@@ -35,7 +50,8 @@ One source file changed → run its test file. One module → that module. Broad
 ## Step 3 — Run and Get Detail on Failures
 
 Run the chosen command. When a failure needs more output, add the runner's verbose flag rather than
-re-running blind: Gradle `--info`, Maven `-X`.
+re-running blind: Gradle `--info`, Maven `-X`, pytest `-vv`, vitest/jest `--reporter=verbose`,
+go `-v`, cargo `-- --nocapture`.
 
 ## Step 4 — Report
 
