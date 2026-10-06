@@ -14,24 +14,25 @@ and a wrong one is worse than no label.
 Match by meaning, not exact string. The middle column lists names seen across these repos; yours may
 differ in wording, language, or the `name:설명` suffix style.
 
-| Change                                | Names to look for                    | Fallback                      |
-| ------------------------------------- | ------------------------------------ | ----------------------------- |
+| Change | Names to look for | Fallback |
+|---|---|---|
 | New feature, improvement, refactoring | `enhancement`, `feature`, `개선작업` | the repo's most-used PR label |
-| Bug fix                               | `bug`, `fix`, `버그`                 | —                             |
-| Docs only (README, comments)          | `documentation`, `docs`, `문서화`    | —                             |
-| Release prep, version bump            | `release`, `릴리즈`                  | —                             |
-| Build, CI, dependencies               | `chore`, `ci`, `dependencies`        | —                             |
+| Bug fix | `bug`, `fix`, `버그` | — |
+| Docs only (README, comments) | `documentation`, `docs`, `문서화` | — |
+| Release prep, version bump | `release`, `릴리즈` | — |
+| Build, CI, dependencies | `chore`, `ci`, `dependencies` | — |
 
 ## Off-limits Labels (do NOT assign)
 
 These are assigned by people, not by this skill. Names vary; the reason is what matters.
 
-| Label kind           | Names to look for                                 | Reason                                                    |
-| -------------------- | ------------------------------------------------- | --------------------------------------------------------- |
-| Review state         | `waiting for review`, `검토 대기`, `needs review` | The author applies it when the PR is ready                |
-| Contribution invites | `help wanted`, `good first issue`, `GFI`          | Issues only                                               |
-| Triage verdicts      | `invalid`, `duplicate`, `wontfix`                 | Issues only                                               |
-| Blocked              | `blocked`, `차단됨`, `on hold`                    | Applied by a person when another PR/issue blocks this one |
+| Label                      | Reason                                                                     |
+| Label kind | Names to look for | Reason |
+|---|---|---|
+| Review state | `waiting for review`, `검토 대기`, `needs review` | The author applies it when the PR is ready |
+| Contribution invites | `help wanted`, `good first issue`, `GFI` | Issues only |
+| Triage verdicts | `invalid`, `duplicate`, `wontfix` | Issues only |
+| Blocked | `blocked`, `차단됨`, `on hold` | Applied by a person when another PR/issue blocks this one |
 
 ## Quick Decision
 
