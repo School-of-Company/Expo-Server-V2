@@ -28,3 +28,14 @@ management:
     web:
       exposure:
         include: health,prometheus
+
+# 다른 Expo 서비스 내부 API. 주소·토큰은 선택이라 둘 다 비우면 기동하고 그 서비스 호출만 503이다(하나만 넣으면 기동 실패).
+clients:
+  connect-timeout: ${CLIENT_CONNECT_TIMEOUT:3s}
+  read-timeout: ${CLIENT_READ_TIMEOUT:10s}
+  expo:
+    url: ${EXPO_SERVICE_URL:}
+    internal-token: ${EXPO_INTERNAL_TOKEN:}
+  form:
+    url: ${FORM_SERVICE_URL:}
+    internal-token: ${FORM_INTERNAL_TOKEN:}

@@ -6,7 +6,7 @@
 
 - JDK 21, Kotlin 2.3.21, Spring Boot 4.1.1, Gradle 9.7.1 (Expo-Report-Server와 같은 버전)
 - PostgreSQL 17.6, Docker Compose v2
-- Spring MVC, Validation, Security(JWT), Actuator, Flyway
+- Spring MVC, Validation, Security(JWT), Actuator, Flyway, RestClient
 
 ## 로컬 실행
 
@@ -25,6 +25,7 @@ docker compose up -d --wait
 - 기본 설정은 로컬 Compose PostgreSQL에만 접속합니다. Eureka 클라이언트는 아직 의존성에 없어 서비스 등록을 하지 않습니다.
 - `/spo/**`는 관리자(`ROLE_ADMIN`) JWT가 필요합니다. `/actuator/health`, `/actuator/prometheus`만 토큰 없이 열리고 그 밖의 경로는 거절합니다.
 - 오류 응답은 `{"status": 409, "message": "..."}` 한 가지 형식입니다.
+- Expo·Form 내부 API 연결(`EXPO_SERVICE_URL`·`EXPO_INTERNAL_TOKEN`, `FORM_SERVICE_URL`·`FORM_INTERNAL_TOKEN`)은 선택입니다. 둘 다 비우면 기동하고 그 서비스 호출만 503이며, 하나만 넣으면 기동에 실패합니다. 상대 서비스 오류·타임아웃은 502로 나갑니다.
 - 로그는 stdout에 JSON 한 줄씩 나옵니다(Expo 서비스 공통 형식). 요청 1건당 접근 로그 1줄이 `module=HttpAccess`로 남습니다.
 - `.env.example`의 계정은 로컬 전용입니다. 실제 비밀값은 커밋하지 않습니다.
 

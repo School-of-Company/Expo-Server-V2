@@ -12,7 +12,12 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.oauth2.jwt.JwtValidationException
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import org.springframework.web.client.RestClientException
+import team.startup.spo.global.client.ProviderException
+import team.startup.spo.global.client.expo.ExpoApi
+import team.startup.spo.global.client.form.FormApi
 import team.startup.spo.global.security.SecurityConfig
+import team.startup.spo.support.StubProvider
 import team.startup.spo.support.TestJwt
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
@@ -21,14 +26,18 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// 로컬 Compose PostgreSQL이 떠 있어야 한다(CI도 같은 Compose를 쓴다).
+// 로컬 Compose PostgreSQL이 떠 있어야 한다(CI도 같은 Compose를 쓴다). Expo·Form은 StubProvider가 대신한다.
 @ExtendWith(OutputCaptureExtension::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ExpoSpoServerApplicationTests(
     @Value("\${local.server.port}") private val port: Int,
     @Autowired private val jdbc: JdbcTemplate,
+    @Autowired private val expoApi: ExpoApi,
+    @Autowired private val formApi: FormApi,
 ) {
     private val http = HttpClient.newHttpClient()
 
@@ -156,11 +165,82 @@ class ExpoSpoServerApplicationTests(
         assertTrue(json.has("@timestamp"))
     }
 
+    @Test
+    fun `expo api sends the internal token and maps the response`() {
+        val expo = expoApi.expo("e1")
+        assertEquals("예시 박람회", expo.title)
+        assertEquals("2030-01-01", expo.startedDay)
+        assertEquals("2030-01-02", expo.finishedDay)
+        assertNull(expo.location)
+        val received = StubProvider.requests.last { it.path == "/internal/expo/e1" }
+        assertEquals(StubProvider.TOKEN, received.internalToken)
+    }
+
+    @Test
+    fun `admin access forwards the caller authorization`() {
+        val access = expoApi.adminAccess("e1", "Bearer caller-token")
+        assertEquals(1L, access.adminId)
+        assertEquals("APPLICATION_READ", access.permission)
+        val received = StubProvider.requests.last { it.path == "/internal/expo/e1/admin-access" }
+        assertEquals("Bearer caller-token", received.authorization)
+        assertEquals(StubProvider.TOKEN, received.internalToken)
+    }
+
+    @Test
+    fun `provider errors and timeouts become ProviderException`() {
+        assertEquals(404, assertFailsWith<ProviderException> { expoApi.expo("missing") }.status)
+        assertEquals(500, assertFailsWith<ProviderException> { expoApi.expo("broken") }.status)
+        assertNull(assertFailsWith<ProviderException> { expoApi.expo("slow") }.status)
+    }
+
+    @Test
+    fun `a 2xx response that cannot be read is a provider failure, not a null result`() {
+        // 필수 필드가 빠진 본문
+        assertFailsWith<RestClientException> { expoApi.expo("malformed") }
+        // 빈 본문: 프록시가 non-null 반환형에 null을 돌려주면 안 된다
+        assertFailsWith<RestClientException> { expoApi.expo("empty") }
+    }
+
+    @Test
+    fun `unhandled provider failure answers 502 without the upstream body`(output: CapturedOutput) {
+        listOf("broken", "malformed", "empty").forEach {
+            get("/spo/test/expo/$it", TestJwt.token("ROLE_ADMIN")).assertError(502, "연동 서비스 호출에 실패했습니다.")
+        }
+        assertTrue(output.out.contains("Provider call failed"))
+        assertFalse(output.all.contains("secret"))
+    }
+
+    @Test
+    fun `form api reads a cursor page`() {
+        val first = formApi.publicSurveyAnswerPage("e1", null, 1000)
+        assertEquals("s1", first.survey.id)
+        assertEquals(1L, first.totalCount)
+        assertEquals(
+            "체험이 좋았어요",
+            first.answers
+                .single()
+                .answers["1"]
+                .asString(),
+        )
+        assertEquals("c2", first.nextCursor)
+        assertEquals("limit=1000", StubProvider.requests.last { it.path.startsWith("/internal/surveys") }.query)
+
+        formApi.publicSurveyAnswerPage("e1", "c2", 1000)
+        val second = StubProvider.requests.last { it.path.startsWith("/internal/surveys") }
+        assertEquals("cursor=c2&limit=1000", second.query)
+        assertEquals(StubProvider.TOKEN, second.internalToken)
+    }
+
     companion object {
         @JvmStatic
         @DynamicPropertySource
         fun properties(registry: DynamicPropertyRegistry) {
             registry.add("JWT_PUBLIC_KEY") { TestJwt.publicKeyPem }
+            registry.add("clients.read-timeout") { "500ms" }
+            listOf("expo", "form").forEach {
+                registry.add("clients.$it.url") { StubProvider.url }
+                registry.add("clients.$it.internal-token") { StubProvider.TOKEN }
+            }
         }
     }
 }

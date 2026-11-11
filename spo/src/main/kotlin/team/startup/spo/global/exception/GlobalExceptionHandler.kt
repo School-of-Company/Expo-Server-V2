@@ -7,14 +7,23 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.client.RestClientException
 import org.springframework.web.context.request.WebRequest
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
+import team.startup.spo.global.client.ProviderException
 
 @RestControllerAdvice
 class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
     @ExceptionHandler(ExpectedException::class)
     fun handleExpectedException(exception: ExpectedException): ResponseEntity<ErrorResponse> =
         errorResponse(exception.status, exception.message)
+
+    // 상대 서비스 장애·연결 실패·응답 해석 실패. 상대 응답 본문은 로그와 응답에 넣지 않는다
+    @ExceptionHandler(ProviderException::class, RestClientException::class)
+    fun handleProviderFailure(exception: Exception): ResponseEntity<ErrorResponse> {
+        logger.warn("Provider call failed: ${exception.message}")
+        return errorResponse(HttpStatus.BAD_GATEWAY, "연동 서비스 호출에 실패했습니다.")
+    }
 
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(exception: Exception): ResponseEntity<ErrorResponse> {
