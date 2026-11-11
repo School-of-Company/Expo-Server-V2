@@ -1,15 +1,26 @@
 # Expo Spo Server
 
-Single-module service built with Kotlin 2.3.21, Spring Boot 4.1.1, Java 21, and Gradle 9.7.1 (same versions as Expo-Report-Server). PostgreSQL with Flyway stores application data. The repository is at the bootstrap stage: there is an application entry point, Actuator health, and one Flyway migration, and no domain code yet.
+Single-module service built with Kotlin 2.3.21, Spring Boot 4.1.1, Java 21, and Gradle 9.7.1 (same versions as Expo-Report-Server). PostgreSQL with Flyway stores application data. The shared foundation is in place (error format, JSON logging); there is no domain code yet.
 
 ## Where to work
 
-- Kotlin source: `src/main/kotlin/team/startup/spo`. The Spring application ID is `expo-spo-server`.
-- When domain code arrives, follow the layout of the sibling Expo services: feature packages under `domain/<feature>` (`presentation`, `service`, `service/impl`, `repository`, `entity`) and shared code under `global`.
+- Kotlin source: `src/main/kotlin/team/startup/spo`. The Spring application ID is `expo-spo-server`. Shared code lives in `global/{exception,logging}`.
+- When domain code arrives, follow the layout of the sibling Expo services: feature packages under `domain/<feature>` (`presentation`, `service`, `service/impl`, `repository`, `entity`).
 - One API, one service: each endpoint gets its own service interface and exactly one `*ServiceImpl` with `execute(...)`.
 - Use constructor injection. On request DTO properties, use explicit `@field:` targets for Jakarta validation.
 - Outgoing HTTP: use Spring `RestClient`; for fixed internal APIs of other Expo services, use `@HttpExchange` interfaces backed by `RestClient`. Do not add OpenFeign.
 - Add a dependency only when the code that needs it lands in the same change. Security, JPA, Eureka, and HTTP client starters are not on the classpath yet.
+
+## Contracts to preserve
+
+- Errors use `ExpectedException(HttpStatus, message)` and the `{status, message}` body from `GlobalExceptionHandler`. Do not add exception subclasses per error.
+
+## Logging
+
+- Every stdout line is one JSON object (`logback-spring.xml`, `LogstashEncoder`) with `@timestamp`, `level`, `service`, `module`, and `message`. Nothing else goes to stdout; the Spring banner is off. This is the format shared by all Expo services, so fix the service output rather than adding parser fallbacks.
+- `module` comes from the logger name through `ModuleNameConverter`, never from the call site.
+- Only under the `local` Spring profile, the same JSON is also written to `${EXPO_LOG_DIR:-~/.expo/logs}/expo-spo-server/app.log` for the local log collector. Without that profile nothing is written to disk.
+- `HttpAccessLogFilter` writes one line per request (`<METHOD> <path> status: <code> (<ms>ms)`, module `HttpAccess`). Query strings, headers, cookies, and bodies are never logged. `/actuator/**` is skipped. Disable with `LOGGING_HTTP_ACCESS_ENABLED=false`.
 
 ## Configuration
 
@@ -26,7 +37,7 @@ Single-module service built with Kotlin 2.3.21, Spring Boot 4.1.1, Java 21, and 
 ## Run and check
 
 - Local run: `cp .env.example .env`, `docker compose up -d --wait`, then `./gradlew bootRun`. Health: `curl http://127.0.0.1:8085/actuator/health`.
-- Tests need the Compose PostgreSQL to be running (CI starts the same Compose file). Focused test: `./gradlew test --tests 'fully.qualified.TestClass'`.
+- Tests need the Compose PostgreSQL to be running (CI starts the same Compose file). `TestProbeController` exists only so tests can exercise error handling over HTTP. Focused test: `./gradlew test --tests 'fully.qualified.TestClass'`.
 - Before a code PR, run the CI command: `./gradlew build ktlintCheck spotlessCheck --no-daemon`. Fix formatting with `./gradlew spotlessApply`.
 - When changing an endpoint, configuration default, or migration, update or add a test that covers the changed behavior.
 
