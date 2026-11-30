@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "team.startup"
-version = "2.14.0"
+version = "2.15.0"
 
 java {
     toolchain {
