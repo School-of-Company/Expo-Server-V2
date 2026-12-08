@@ -3,7 +3,6 @@ package team.startup.expo.domain.participation.presentation.dto.request
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.Size
-import team.startup.expo.domain.participation.entity.Occupation
 import team.startup.expo.global.dto.DetailPageReqDto
 
 /**
@@ -21,7 +20,8 @@ data class StandardParticipantDetailPageReqDto(
     val size: Int? = null,
     @field:Size(max = MAX_QUERY_LENGTH)
     val q: String? = null,
-    val occupation: Occupation? = null,
+    @field:Size(max = 30)
+    val occupation: String? = null,
 ) {
     val cursorOrZero: Long get() = cursor ?: 0L
     val sizeOrDefault: Int get() = size ?: DetailPageReqDto.MAX_SIZE

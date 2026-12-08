@@ -14,6 +14,7 @@ import team.startup.expo.domain.participation.repository.StandardParticipantRepo
 import team.startup.expo.domain.participation.service.ExpoDeletionGuard
 import team.startup.expo.domain.participation.service.FieldVisitService
 import team.startup.expo.domain.participation.service.ParticipantRegistrationLock
+import team.startup.expo.domain.participation.service.ParticipantTypeService
 import team.startup.expo.domain.participation.service.RegisteredParticipant
 import team.startup.expo.domain.participation.service.RegistrationOutboxWriter
 import team.startup.expo.domain.participation.service.RepresentativeFinder
@@ -40,6 +41,7 @@ class FieldVisitServiceImpl(
     private val representatives: RepresentativeFinder,
     private val outbox: RegistrationOutboxWriter,
     private val json: JsonMapper,
+    private val participantTypeService: ParticipantTypeService,
 ) : FieldVisitService {
     @Transactional
     override fun create(
@@ -64,6 +66,7 @@ class FieldVisitServiceImpl(
         }
         QuestionSnapshot.errorOf(body.questions)?.let { throw ExpectedException(HttpStatus.BAD_REQUEST, it) }
         body.participants.forEach { InformationJson.requireValid(it.informationJson) }
+        participantTypeService.requireAllowed(expoId, body.participants.map { it.occupation })
         locks.lockPhone(expoId, PhoneNumbers.digitsOnly(body.phoneNumber))
         var representative = representatives.find(expoId, body.phoneNumber)
         // 새 참가자 생성은 현장등록이다. 대표자가 이미 있으면 모두, 없으면 첫 사람 뒤의 사람이 동행자다

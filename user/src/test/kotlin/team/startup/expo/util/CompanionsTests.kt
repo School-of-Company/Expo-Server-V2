@@ -27,7 +27,7 @@ class CompanionsTests :
 
                     companions.size shouldBe 1
                     companions[0].name shouldBe "밥"
-                    companions[0].occupation shouldBe Occupation.GENERAL
+                    companions[0].occupation shouldBe "GENERAL"
                     companions[0].region shouldBe Region.JEONNAM
                     companions[0].school shouldBe "광주고"
                 }
@@ -64,12 +64,12 @@ class CompanionsTests :
         }
 
         given("올바르지 않은 동행자") {
-            `when`("이름이 비었거나 길거나 직업·지역 값이 모르는 값이면") {
+            `when`("이름이 비었거나 길거나 직업이 너무 길거나 지역이 모르는 값이면") {
                 then("각각 ExpectedException이다") {
                     listOf(
                         """{"name":"","occupation":"GENERAL","region":"OTHER"}""",
                         """{"name":"열한글자이름이에요이게","occupation":"GENERAL","region":"OTHER"}""",
-                        """{"name":"밥","occupation":"모름","region":"OTHER"}""",
+                        """{"name":"밥","occupation":"${"가".repeat(31)}","region":"OTHER"}""",
                         """{"name":"밥","occupation":"GENERAL","region":"서울"}""",
                     ).forEach {
                         shouldThrow<ExpectedException> { Companions.extract("""{"동행자":[$it]}""", questions) }

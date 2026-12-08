@@ -18,6 +18,7 @@ import team.startup.expo.domain.participation.repository.FieldVisitRepository
 import team.startup.expo.domain.participation.repository.StandardParticipantRepository
 import team.startup.expo.domain.participation.service.ExpoDeletionGuard
 import team.startup.expo.domain.participation.service.ParticipantRegistrationLock
+import team.startup.expo.domain.participation.service.ParticipantTypeService
 import team.startup.expo.domain.participation.service.RegistrationOutboxWriter
 import team.startup.expo.domain.participation.service.RepresentativeFinder
 import team.startup.expo.domain.participation.service.impl.FieldVisitServiceImpl
@@ -53,6 +54,7 @@ class FieldVisitServiceTests :
                     owners,
                     outbox,
                     JsonMapper.builder().addModule(KotlinModule.Builder().build()).build(),
+                    mockk<ParticipantTypeService>(relaxed = true),
                 )
 
             init {

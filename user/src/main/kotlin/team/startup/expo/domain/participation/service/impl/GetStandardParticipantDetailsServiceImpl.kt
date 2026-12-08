@@ -41,7 +41,7 @@ class GetStandardParticipantDetailsServiceImpl(
             standardParticipantRepository.searchByExpoId(
                 expoId = expoId,
                 cursor = reqDto.cursorOrZero,
-                occupation = reqDto.occupation?.name.orEmpty(),
+                occupation = reqDto.occupation.orEmpty(),
                 namePattern = ParticipantSearch.namePattern(reqDto.keyword),
                 digits = ParticipantSearch.digits(reqDto.keyword),
                 limit = size + 1,

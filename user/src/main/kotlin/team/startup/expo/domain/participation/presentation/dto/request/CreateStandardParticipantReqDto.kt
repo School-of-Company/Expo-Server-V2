@@ -5,7 +5,6 @@ import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
-import team.startup.expo.domain.participation.entity.Occupation
 import team.startup.expo.domain.participation.entity.Region
 import team.startup.expo.domain.training.entity.ApplicationType
 import tools.jackson.databind.JsonNode
@@ -25,7 +24,8 @@ data class CreateStandardParticipantReqDto(
     val personalInformationStatus: Boolean,
     @field:NotNull
     val applicationType: ApplicationType,
-    val occupation: Occupation? = null,
+    @field:Size(max = 30)
+    val occupation: String? = null,
     @field:Size(max = 100)
     val school: String? = null,
     // 멱등 fingerprint가 요청 본문의 직렬화로 만들어지므로, 없을 때는 싣지 않아 이 필드가 생기기 전 요청의 fingerprint를 유지한다

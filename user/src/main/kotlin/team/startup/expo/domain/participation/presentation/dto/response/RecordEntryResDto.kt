@@ -1,7 +1,6 @@
 package team.startup.expo.domain.participation.presentation.dto.response
 
 import team.startup.expo.domain.participation.entity.BadgePrintResult
-import team.startup.expo.domain.participation.entity.Occupation
 import team.startup.expo.domain.participation.entity.ParticipationType
 
 /**
@@ -21,7 +20,7 @@ data class RecordEntryResDto(
     val notificationPhoneNumber: String?,
     val personalInformationStatus: Boolean,
     val participationType: ParticipationType,
-    val occupation: Occupation?,
+    val occupation: String?,
     val school: String?,
     val badgePrint: BadgePrintResult? = null,
     val badgePrintJobId: Long? = null,

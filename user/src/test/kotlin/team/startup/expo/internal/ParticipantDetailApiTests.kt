@@ -410,12 +410,15 @@ class ParticipantDetailApiTests : IntegrationTestSupport() {
     }
 
     @Test
-    fun `알 수 없는 occupation이나 너무 긴 q는 400이다`() {
+    fun `너무 긴 occupation이나 q는 400이다`() {
         standard(EXPO, "01000000001", "가")
 
         mockMvc
-            .perform(get("/internal/expos/$EXPO/standard-participants/details?occupation=ALIEN").header("X-Internal-Token", INTERNAL_TOKEN))
-            .andExpect(status().isBadRequest)
+            .perform(
+                get(
+                    "/internal/expos/$EXPO/standard-participants/details?occupation=${"A".repeat(31)}",
+                ).header("X-Internal-Token", INTERNAL_TOKEN),
+            ).andExpect(status().isBadRequest)
         mockMvc
             .perform(
                 get("/internal/expos/$EXPO/standard-participants/details?q=${"a".repeat(51)}").header("X-Internal-Token", INTERNAL_TOKEN),

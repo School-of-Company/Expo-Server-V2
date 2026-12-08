@@ -10,6 +10,7 @@ import team.startup.expo.domain.participation.presentation.dto.response.CreateSt
 import team.startup.expo.domain.participation.repository.StandardParticipantRepository
 import team.startup.expo.domain.participation.service.CreateStandardParticipantService
 import team.startup.expo.domain.participation.service.ParticipantRegistrationLock
+import team.startup.expo.domain.participation.service.ParticipantTypeService
 import team.startup.expo.domain.participation.service.RegisteredParticipant
 import team.startup.expo.domain.training.entity.ApplicationType
 import team.startup.expo.global.client.expo.ExpoFeature
@@ -51,11 +52,14 @@ import java.time.LocalDateTime
  * 재신청을 포함한 모든 등록은 그 구분의 등록 기능(PRE는 `PRE_REGISTRATION`, FIELD는 `FIELD_REGISTRATION`)이 켜져 있어야 하고,
  * 동행자를 새로 만드는 요청(처음 등록·대표자 교체의 동행자, 재신청의 새 동행자)은 `COMPANION_REGISTRATION`도 켜져 있어야 한다.
  * 꺼져 있으면 아무것도 저장하지 않고 409다.
+ *
+ * 대표자와 동행자의 구분(`occupation`)은 박람회의 참가자 유형이어야 한다(#266). 아니면 400이다.
  */
 @Service
 class CreateStandardParticipantServiceImpl(
     private val standardParticipantRepository: StandardParticipantRepository,
     private val registrationLock: ParticipantRegistrationLock,
+    private val participantTypeService: ParticipantTypeService,
 ) : CreateStandardParticipantService {
     @Transactional
     override fun execute(
@@ -69,6 +73,7 @@ class CreateStandardParticipantServiceImpl(
             throw ExpectedException(HttpStatus.BAD_REQUEST, "대표자를 포함해 최대 ${Companions.MAX_PARTICIPANTS}명까지 신청할 수 있습니다.")
         }
         features.require(reqDto.applicationType.registrationFeature)
+        participantTypeService.requireAllowed(reqDto.expoId, listOf(reqDto.occupation) + companions.map { it.occupation })
         val digits = PhoneNumbers.digitsOnly(reqDto.phoneNumber)
         // 표기만 다른 같은 번호의 동시 등록도 하나씩 처리해야 아래 확인이 앞선 요청의 저장을 볼 수 있다
         registrationLock.lockPhone(reqDto.expoId, digits)

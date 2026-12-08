@@ -31,7 +31,7 @@ class SelectManagedParticipantsServiceTests :
             mockk {
                 every { this@mockk.id } returns id
                 every { this@mockk.name } returns name
-                every { this@mockk.occupation } returns occupation
+                every { this@mockk.occupation } returns occupation?.name
                 every { this@mockk.applicationType } returns applicationType
             }
 
@@ -52,7 +52,7 @@ class SelectManagedParticipantsServiceTests :
                 then("중복은 한 번만 요청 순서대로 돌려주고 대표자 여부를 표시한다") {
                     result.map { it.participantId } shouldBe listOf(3L, 1L)
                     result.map { it.representative } shouldBe listOf(false, true)
-                    result[0].occupation shouldBe Occupation.PARENT
+                    result[0].occupation shouldBe Occupation.PARENT.name
                     result.map { it.applicationType } shouldBe listOf(ApplicationType.FIELD, ApplicationType.PRE)
                 }
             }
