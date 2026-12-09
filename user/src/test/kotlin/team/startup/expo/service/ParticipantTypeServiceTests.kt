@@ -28,6 +28,7 @@ class ParticipantTypeServiceTests :
 
         given("유형을 바꾼 적이 없는 박람회") {
             every { repository.findAllByExpoIdOrderById(EXPO) } returns emptyList()
+            every { repository.findAllByExpoIdForUpdate(EXPO) } returns emptyList()
 
             `when`("목록을 보면") {
                 then("기본 유형 9개다") {
@@ -56,6 +57,7 @@ class ParticipantTypeServiceTests :
 
         given("교사를 빼고 바이어를 더한 박람회") {
             every { repository.findAllByExpoIdOrderById(EXPO) } returns stored("PARENT" to "학부모", "바이어" to "바이어")
+            every { repository.findAllByExpoIdForUpdate(EXPO) } returns stored("PARENT" to "학부모", "바이어" to "바이어")
 
             `when`("교사를 다시 더하면") {
                 val saved = slot<ExpoParticipantType>()
@@ -88,6 +90,7 @@ class ParticipantTypeServiceTests :
 
         given("유형이 하나만 남은 박람회") {
             every { repository.findAllByExpoIdOrderById(EXPO) } returns stored("바이어" to "바이어")
+            every { repository.findAllByExpoIdForUpdate(EXPO) } returns stored("바이어" to "바이어")
 
             `when`("마지막 유형을 빼면") {
                 then("409다") {

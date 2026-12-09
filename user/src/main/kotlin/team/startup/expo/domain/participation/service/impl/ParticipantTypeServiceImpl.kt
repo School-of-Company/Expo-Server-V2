@@ -68,8 +68,10 @@ class ParticipantTypeServiceImpl(
     private fun editableTypesOf(expoId: String): List<ExpoParticipantType> {
         // 삭제 중인 박람회면 여기서 409로 끝나므로, 아래 저장의 제약 위반은 동시 변경뿐이다
         deletionGuard.requireNotDeleted(expoId)
-        val types = typesOf(expoId)
-        return if (types.first().id != null) types else save { repository.saveAllAndFlush(types) }
+        // 행을 잠가 같은 박람회의 변경을 직렬화한다. 동시에 둘을 빼서 0개가 되면 조용히 기본 목록으로 돌아간다
+        val types = repository.findAllByExpoIdForUpdate(expoId)
+        if (types.isNotEmpty()) return types
+        return save { repository.saveAllAndFlush(Occupation.entries.map { ExpoParticipantType(expoId, it.name, it.label) }) }
     }
 
     private fun <T> save(block: () -> T): T =
