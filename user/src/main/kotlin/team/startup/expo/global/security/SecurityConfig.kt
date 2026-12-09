@@ -82,6 +82,8 @@ class SecurityConfig {
                     .hasAuthority("SUPER_ADMIN")
                     .requestMatchers(HttpMethod.DELETE, "/admin")
                     .hasAuthority(Authority.ROLE_ADMIN.name)
+                    .requestMatchers("/admin/participant-types/**")
+                    .hasAuthority(Authority.ROLE_ADMIN.name)
                     .requestMatchers("/admin/badge-prints/**")
                     .hasAnyAuthority(Authority.ROLE_ADMIN.name, StaffPrincipal.AUTHORITY)
                     .requestMatchers(InternalTokenAuthenticationFilter.INTERNAL_PATH_MATCHER)

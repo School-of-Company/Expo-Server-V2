@@ -3,7 +3,6 @@ package team.startup.expo.domain.participation.presentation.dto.request
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
-import team.startup.expo.domain.participation.entity.Occupation
 import team.startup.expo.domain.participation.entity.Region
 import tools.jackson.databind.JsonNode
 
@@ -32,7 +31,8 @@ data class NewFieldVisitParticipant(
     @field:NotBlank
     @field:Size(max = 10)
     val name: String,
-    val occupation: Occupation? = null,
+    @field:Size(max = 30)
+    val occupation: String? = null,
     @field:Size(max = 100)
     val school: String? = null,
     val region: Region? = null,

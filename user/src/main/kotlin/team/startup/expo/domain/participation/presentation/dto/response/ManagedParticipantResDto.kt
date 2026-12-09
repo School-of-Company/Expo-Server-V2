@@ -1,6 +1,5 @@
 package team.startup.expo.domain.participation.presentation.dto.response
 
-import team.startup.expo.domain.participation.entity.Occupation
 import team.startup.expo.domain.training.entity.ApplicationType
 
 /**
@@ -11,7 +10,7 @@ import team.startup.expo.domain.training.entity.ApplicationType
 data class ManagedParticipantResDto(
     val participantId: Long,
     val name: String,
-    val occupation: Occupation?,
+    val occupation: String?,
     val representative: Boolean,
     val applicationType: ApplicationType,
 )

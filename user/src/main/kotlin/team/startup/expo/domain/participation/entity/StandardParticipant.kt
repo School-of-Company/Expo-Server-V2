@@ -45,9 +45,8 @@ class StandardParticipant(
     @field:Column(name = "application_date", nullable = false)
     val applicationDate: LocalDateTime,
     // 명찰 대상 판정과 출력에 쓴다. 신청 서비스가 폼에서 꺼내 넘기며 없으면 null이다
-    @field:Enumerated(EnumType.STRING)
     @field:Column(length = 30)
-    var occupation: Occupation? = null,
+    var occupation: String? = null,
     @field:Column(length = 100)
     var school: String? = null,
     // 신청 당시 폼 스냅샷. 신청 서비스가 검증에 쓴 폼 ID와 문항이며 없으면 null이다
@@ -88,7 +87,7 @@ class StandardParticipant(
     fun replace(
         name: String,
         applicationType: ApplicationType,
-        occupation: Occupation?,
+        occupation: String?,
         school: String?,
         region: Region?,
         informationJson: String?,

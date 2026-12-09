@@ -1,7 +1,6 @@
 package team.startup.expo.global.util
 
 import org.springframework.http.HttpStatus
-import team.startup.expo.domain.participation.entity.Occupation
 import team.startup.expo.domain.participation.entity.Region
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.databind.JsonNode
@@ -9,7 +8,7 @@ import tools.jackson.databind.JsonNode
 /** 신청 답변에서 꺼낸 동행자 한 명. */
 data class CompanionInfo(
     val name: String,
-    val occupation: Occupation,
+    val occupation: String,
     val region: Region,
     val school: String?,
 ) {
@@ -48,8 +47,9 @@ object Companions {
     private fun parse(node: JsonNode): CompanionInfo {
         val name = node.path("name").asString().trim()
         if (name.isEmpty() || name.length > MAX_NAME_LENGTH) throw invalid("동행자 이름은 1~10자여야 합니다.")
-        val occupation =
-            Occupation.entries.firstOrNull { it.name == node.path("occupation").asString() } ?: throw invalid("동행자 구분이 올바르지 않습니다.")
+        // 박람회의 유형인지는 등록할 때 확인한다
+        val occupation = node.path("occupation").asString().trim()
+        if (occupation.isEmpty() || occupation.length > MAX_OCCUPATION_LENGTH) throw invalid("동행자 구분이 올바르지 않습니다.")
         val region = Region.entries.firstOrNull { it.name == node.path("region").asString() } ?: throw invalid("동행자 지역이 올바르지 않습니다.")
         val school =
             node
@@ -65,4 +65,5 @@ object Companions {
 
     private const val MAX_NAME_LENGTH = 10
     private const val MAX_SCHOOL_LENGTH = 100
+    private const val MAX_OCCUPATION_LENGTH = 30
 }
