@@ -39,6 +39,12 @@ class ExpoAccessConfiguration(
                         return true
                     }
                 },
-            ).addPathPatterns("/participant/{expo_id}", "/trainee/{expo_id}", "/admin/badge-prints/{expo_id}/**")
+            ).addPathPatterns(
+                "/participant/{expo_id}",
+                "/trainee/{expo_id}",
+                "/admin/badge-prints/{expo_id}/**",
+                "/admin/participant-types/{expo_id}",
+                "/admin/participant-types/{expo_id}/**",
+            )
     }
 }

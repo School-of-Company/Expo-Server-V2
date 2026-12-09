@@ -25,6 +25,7 @@ import team.startup.expo.domain.auth.presentation.StaffAuthController
 import team.startup.expo.domain.auth.service.impl.StaffAuthServiceImpl
 import team.startup.expo.domain.participation.presentation.BadgePrintController
 import team.startup.expo.domain.participation.presentation.ParticipantController
+import team.startup.expo.domain.participation.presentation.ParticipantTypeController
 import team.startup.expo.domain.participation.presentation.dto.request.ResolveBadgePrintJobReqDto
 import team.startup.expo.domain.participation.service.BadgePrintService
 import team.startup.expo.domain.training.presentation.TraineeController
@@ -95,6 +96,14 @@ class StaffAuthorizationSpec :
                 then("참가자와 연수자 모두 403이다") {
                     mvc.perform(get("/participant/expo-b").header("Authorization", adminToken)).andExpect(status().isForbidden)
                     mvc.perform(get("/trainee/expo-b").header("Authorization", adminToken)).andExpect(status().isForbidden)
+                }
+            }
+            `when`("참가자 유형을 조회하거나 빼면") {
+                then("모두 403이다") {
+                    mvc.perform(get("/admin/participant-types/expo-b").header("Authorization", adminToken)).andExpect(status().isForbidden)
+                    mvc
+                        .perform(delete("/admin/participant-types/expo-b/TEACHER").header("Authorization", adminToken))
+                        .andExpect(status().isForbidden)
                 }
             }
         }
@@ -251,6 +260,8 @@ class StaffSecurityTestConfig {
     @Bean fun participants() = ParticipantController(mockk(relaxed = true))
 
     @Bean fun trainees() = TraineeController(mockk(relaxed = true))
+
+    @Bean fun participantTypes() = ParticipantTypeController(mockk(relaxed = true))
 
     @Bean fun admins() =
         AdminController(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
