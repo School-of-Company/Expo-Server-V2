@@ -39,7 +39,8 @@ class ExpoChangedEventParseTests :
                             EVENT,
                             1,
                             features =
-                                ""","featureRevision":3,"features":[{"key":"PRE_REGISTRATION","configuredEnabled":true,"effectiveEnabled":false},""" +
+                                ""","featureRevision":3,"features":[""" +
+                                    """{"key":"PRE_REGISTRATION","configuredEnabled":true,"effectiveEnabled":false},""" +
                                     """{"key":"FIELD_REGISTRATION","configuredEnabled":true,"effectiveEnabled":true}]""",
                         ),
                     )
