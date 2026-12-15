@@ -28,7 +28,7 @@ Expo-User-Server
 
 기본은 꺼짐이다. 끄면 지금처럼 박람회 기간(`GET /internal/expo/{expo_id}`)과 사전등록 회차(`GET /internal/expo/{expo_id}/preregister-sessions/{session_id}`)를 Expo에 동기로 묻는다.
 
-- `true`면 `expo.expo.changed` 컨슈머(그룹 `expo-user-server.expo-changed`)를 띄우고, 위 두 조회를 로컬 프로젝션(`tb_expo_projection`, `tb_expo_projection_preregister_session`)에서 읽는다. 프로젝션에 없는 박람회는 기존 Expo 호출(서킷브레이커 포함)로 넘어가고, 처음 한 번만 WARN을 남긴다.
+- `true`면 `expo.expo.changed` 컨슈머(그룹 `expo-user-server.expo-changed`)를 띄우고, 위 두 조회와 신규 등록 기능 검사(`features[].effectiveEnabled`)를 로컬 프로젝션(`tb_expo_projection`, `tb_expo_projection_preregister_session`)에서 읽는다. 프로젝션에 없는 박람회와 기능 값이 없는 행은 기존 Expo 호출(서킷브레이커 포함)로 넘어가고, 처음 한 번만 WARN을 남긴다.
 - 박람회마다 마지막으로 반영한 `version`을 두고 그 이하의 이벤트는 버린다. tombstone은 기간과 회차를 지우고 `version`은 남긴다. 해석할 수 없는 이벤트는 `expo.expo.changed.dlt`로 간다.
 - 켠 뒤에는 Expo에 `POST /internal/expo-events/republish`를 한 번 요청해 전체 상태를 채운다. 오래 껐다 다시 켤 때도 같다.
 - 토픽·dead letter·그룹 이름은 `KAFKA_EXPO_CHANGED_TOPIC`, `KAFKA_EXPO_CHANGED_DEAD_LETTER_TOPIC`, `KAFKA_EXPO_CHANGED_GROUP_ID`로 바꿀 수 있다.

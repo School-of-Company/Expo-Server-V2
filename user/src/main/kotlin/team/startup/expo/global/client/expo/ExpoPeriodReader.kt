@@ -18,7 +18,7 @@ import java.time.format.DateTimeParseException
  * 박람회 id를 반복해서 조회해도 회로가 열리지 않게 하기 위해서다. 시간 제한은 Feign의 연결·읽기 제한으로 건다.
  *
  * 프로젝션이 켜져 있으면 먼저 로컬 프로젝션([ExpoProjectionReader])을 읽고, 프로젝션에 없는 박람회만 Expo를 부른다.
- * 기능 설정([readFeatures])은 프로젝션을 거치지 않고 항상 Expo를 부른다. 프로젝션이 늦어 꺼진 기능을 허용하면 안 되기 때문이다.
+ * 기능 설정([readFeatures])도 같다. 프로젝션에 기능 값이 없거나, 이 서비스가 검사하는 키가 하나라도 없거나, 삭제 중인 박람회면 Expo를 부른다.
  */
 @Component
 class ExpoPeriodReader(
@@ -34,13 +34,15 @@ class ExpoPeriodReader(
     }
 
     /**
-     * 신규 쓰기 검사용 기능 설정을 Expo에서 읽는다. DB 잠금·트랜잭션 밖에서 불러야 한다. 없는 박람회는 404이고,
+     * 신규 쓰기 검사용 기능 설정을 프로젝션에서, 없으면 Expo에서 읽는다. DB 잠금·트랜잭션 밖에서 불러야 한다. 없는 박람회는 404이고,
      * 호출 실패와 `features`가 없거나 해석할 수 없는 응답은 기본값으로 대신하지 않고 503이다. 둘 다 바로 던지지 않고
      * [ExpoFeatures.require]에서 던진다.
      */
     fun readFeatures(expoId: String): ExpoFeatures =
         try {
-            ExpoFeatures(effectiveFeatures(expoId))
+            // require는 잠금·트랜잭션 안에서 불리므로 빠진 키가 있으면 여기서 미리 Expo를 부른다
+            val projected = expoProjectionReader.findFeatures(expoId)?.takeIf { it.keys.containsAll(FEATURE_KEYS) }
+            ExpoFeatures(projected ?: effectiveFeatures(expoId))
         } catch (e: ExpectedException) {
             ExpoFeatures(emptyMap(), e)
         }
@@ -91,4 +93,8 @@ class ExpoPeriodReader(
             log.error("expo service returned an unparsable period")
             throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "박람회 정보를 가져올 수 없습니다.")
         }
+
+    private companion object {
+        val FEATURE_KEYS = ExpoFeature.entries.map { it.name }
+    }
 }

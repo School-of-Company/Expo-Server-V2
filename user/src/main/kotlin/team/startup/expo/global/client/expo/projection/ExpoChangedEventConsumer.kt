@@ -65,7 +65,14 @@ class ExpoChangedEventConsumer(
             period = ExpoPeriod(day(expo.startedDay), day(expo.finishedDay)),
             deleting = expo.deleting == true,
             sessionIds = sessionIds.toSet(),
+            features = features(expo.features),
         )
+    }
+
+    // 기능 값이 깨져도 기간·회차는 반영한다. null이면 기능 검사가 Expo를 부른다
+    private fun features(items: List<ExpoChangedEvent.Feature>?): Map<String, Boolean>? {
+        if (items.isNullOrEmpty() || items.any { it.key.isNullOrBlank() || it.effectiveEnabled == null }) return null
+        return items.associate { it.key!! to it.effectiveEnabled!! }
     }
 
     private fun String?.validId(): String? = this?.takeIf { it.isNotBlank() && it.length <= ID_MAX_LENGTH }

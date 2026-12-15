@@ -3,6 +3,8 @@ package team.startup.expo.global.client.expo.projection
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.SqlParameterValue
 import org.springframework.stereotype.Repository
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.json.JsonMapper
 import java.sql.Date
 import java.sql.Types
 import java.time.LocalDate
@@ -13,11 +15,13 @@ data class ExpoProjectionRow(
     val startedDay: LocalDate?,
     val finishedDay: LocalDate?,
     val deleting: Boolean,
+    val features: Map<String, Boolean>? = null,
 )
 
 @Repository
 class ExpoProjectionRepository(
     private val jdbc: JdbcTemplate,
+    private val jsonMapper: JsonMapper,
 ) {
     /**
      * 저장된 version보다 클 때만 박람회 행을 덮어쓰고 1을, 같거나 작으면 아무것도 하지 않고 0을 돌려준다. 같은 박람회를
@@ -26,8 +30,8 @@ class ExpoProjectionRepository(
     fun upsertIfNewer(change: ExpoProjectionChange): Int =
         jdbc.update(
             """
-            INSERT INTO tb_expo_projection (expo_id, version, last_event_id, deleted, started_day, finished_day, deleting, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, now())
+            INSERT INTO tb_expo_projection (expo_id, version, last_event_id, deleted, started_day, finished_day, deleting, features, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, now())
             ON CONFLICT (expo_id) DO UPDATE SET
                 version = EXCLUDED.version,
                 last_event_id = EXCLUDED.last_event_id,
@@ -35,6 +39,7 @@ class ExpoProjectionRepository(
                 started_day = EXCLUDED.started_day,
                 finished_day = EXCLUDED.finished_day,
                 deleting = EXCLUDED.deleting,
+                features = EXCLUDED.features,
                 updated_at = now()
             WHERE tb_expo_projection.version < EXCLUDED.version
             """.trimIndent(),
@@ -45,6 +50,7 @@ class ExpoProjectionRepository(
             date(change.period?.startedDay),
             date(change.period?.finishedDay),
             change.deleting,
+            change.features?.let(jsonMapper::writeValueAsString),
         )
 
     /** 박람회의 회차를 [sessionIds]로 통째로 바꾼다. 메시지에 없는 회차는 지워진 회차다. */
@@ -63,13 +69,14 @@ class ExpoProjectionRepository(
     fun find(expoId: String): ExpoProjectionRow? =
         jdbc
             .query(
-                "SELECT deleted, started_day, finished_day, deleting FROM tb_expo_projection WHERE expo_id = ?",
+                "SELECT deleted, started_day, finished_day, deleting, features FROM tb_expo_projection WHERE expo_id = ?",
                 { rs, _ ->
                     ExpoProjectionRow(
                         deleted = rs.getBoolean("deleted"),
                         startedDay = rs.getObject("started_day", LocalDate::class.java),
                         finishedDay = rs.getObject("finished_day", LocalDate::class.java),
                         deleting = rs.getBoolean("deleting"),
+                        features = rs.getString("features")?.let { jsonMapper.readValue(it, FEATURES) },
                     )
                 },
                 expoId,
@@ -85,6 +92,10 @@ class ExpoProjectionRepository(
             expoId,
             sessionId,
         ) == true
+
+    private companion object {
+        val FEATURES = object : TypeReference<Map<String, Boolean>>() {}
+    }
 
     // null을 그냥 넘기면 드라이버가 타입을 정하지 못할 수 있어 DATE로 지정한다
     private fun date(day: LocalDate?) = SqlParameterValue(Types.DATE, day?.let(Date::valueOf))

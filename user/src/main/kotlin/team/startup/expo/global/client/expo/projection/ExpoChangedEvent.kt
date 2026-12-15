@@ -22,6 +22,13 @@ data class ExpoChangedEvent(
         val startedDay: String? = null,
         val finishedDay: String? = null,
         val deleting: Boolean? = null,
+        val features: List<Feature>? = null,
+    )
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    data class Feature(
+        val key: String? = null,
+        val effectiveEnabled: Boolean? = null,
     )
 
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -1,13 +1,16 @@
 package team.startup.expo.projection
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.springframework.http.HttpStatus
 import team.startup.expo.global.client.expo.ExpoClient
+import team.startup.expo.global.client.expo.ExpoFeature
 import team.startup.expo.global.client.expo.ExpoPeriod
 import team.startup.expo.global.client.expo.ExpoPeriodReader
 import team.startup.expo.global.client.expo.ExpoPeriodResDto
@@ -17,6 +20,8 @@ import team.startup.expo.global.client.expo.projection.ExpoProjectionProperties
 import team.startup.expo.global.client.expo.projection.ExpoProjectionReader
 import team.startup.expo.global.client.expo.projection.ExpoProjectionRepository
 import team.startup.expo.global.client.expo.projection.ExpoProjectionRow
+import team.startup.expo.global.exception.ExpectedException
+import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDate
 
 class ExpoProjectionReadPathTests :
@@ -100,6 +105,83 @@ class ExpoProjectionReadPathTests :
             }
         }
 
+        given("프로젝션이 켜져 있고 행에 기능 값이 있으면") {
+            val (periodReader, _) = readers(enabled = true)
+            every { repository.find(EXPO) } returns
+                ExpoProjectionRow(
+                    false,
+                    PROJECTED.startedDay,
+                    PROJECTED.finishedDay,
+                    false,
+                    mapOf(
+                        "PRE_REGISTRATION" to true,
+                        "FIELD_REGISTRATION" to true,
+                        "COMPANION_REGISTRATION" to false,
+                        "TRAINING_PROGRAM" to true,
+                    ),
+                )
+
+            `when`("기능 설정을 읽으면") {
+                val features = periodReader.readFeatures(EXPO)
+
+                then("프로젝션 값으로 검사하고 Expo를 부르지 않는다") {
+                    features.require(ExpoFeature.PRE_REGISTRATION)
+                    val off = shouldThrow<ExpectedException> { features.require(ExpoFeature.COMPANION_REGISTRATION) }
+                    off.status shouldBe HttpStatus.CONFLICT
+                    off.code shouldBe "FEATURE_DISABLED"
+                    verify(exactly = 0) { expoClient.getPeriod(any()) }
+                }
+            }
+        }
+
+        given("프로젝션이 켜져 있지만 행에 기능 값이 없으면") {
+            val (periodReader, _) = readers(enabled = true)
+            every { repository.find(EXPO) } returns ExpoProjectionRow(false, PROJECTED.startedDay, PROJECTED.finishedDay, false)
+
+            `when`("기능 설정을 읽으면") {
+                val features = periodReader.readFeatures(EXPO)
+
+                then("Expo를 부르고, Expo 응답에도 기능 값이 없으면 503이다") {
+                    shouldThrow<ExpectedException> { features.require(ExpoFeature.PRE_REGISTRATION) }.status shouldBe
+                        HttpStatus.SERVICE_UNAVAILABLE
+                    verify(exactly = 1) { expoClient.getPeriod(EXPO) }
+                }
+            }
+        }
+
+        given("프로젝션 행에 서비스가 검사하는 기능 키가 하나라도 없으면") {
+            val (periodReader, _) = readers(enabled = true)
+            every { expoClient.getPeriod(EXPO) } returns EXPO_WITH_FEATURES
+            every { repository.find(EXPO) } returns
+                ExpoProjectionRow(false, PROJECTED.startedDay, PROJECTED.finishedDay, false, mapOf("PRE_REGISTRATION" to true))
+
+            `when`("기능 설정을 읽으면") {
+                val features = periodReader.readFeatures(EXPO)
+
+                then("검사 전에 Expo를 불러 그 값으로 검사한다") {
+                    verify(exactly = 1) { expoClient.getPeriod(EXPO) }
+                    features.require(ExpoFeature.FIELD_REGISTRATION)
+                    verify(exactly = 1) { expoClient.getPeriod(EXPO) }
+                }
+            }
+        }
+
+        given("프로젝션 행이 삭제 중이면") {
+            val (periodReader, _) = readers(enabled = true)
+            every { expoClient.getPeriod(EXPO) } returns EXPO_WITH_FEATURES
+            every { repository.find(EXPO) } returns
+                ExpoProjectionRow(false, PROJECTED.startedDay, PROJECTED.finishedDay, true, mapOf("PRE_REGISTRATION" to false))
+
+            `when`("기능 설정을 읽으면") {
+                val features = periodReader.readFeatures(EXPO)
+
+                then("프로젝션 값을 쓰지 않고 Expo 값으로 검사한다") {
+                    features.require(ExpoFeature.PRE_REGISTRATION)
+                    verify(exactly = 1) { expoClient.getPeriod(EXPO) }
+                }
+            }
+        }
+
         given("프로젝션이 켜져 있지만 박람회가 프로젝션에 아직 없으면") {
             val (periodReader, sessionReader) = readers(enabled = true)
             every { repository.find(EXPO) } returns null
@@ -123,5 +205,13 @@ class ExpoProjectionReadPathTests :
         const val OTHER_SESSION = 8L
         val EXPO_PERIOD = ExpoPeriod(LocalDate.of(2030, 3, 1), LocalDate.of(2030, 3, 3))
         val PROJECTED = ExpoPeriod(LocalDate.of(2031, 5, 1), LocalDate.of(2031, 5, 2))
+        val EXPO_WITH_FEATURES =
+            ExpoPeriodResDto(
+                "2030-03-01",
+                "2030-03-03",
+                JsonMapper.builder().build().readTree(
+                    """[{"key":"PRE_REGISTRATION","effectiveEnabled":true},{"key":"FIELD_REGISTRATION","effectiveEnabled":true}]""",
+                ),
+            )
     }
 }
