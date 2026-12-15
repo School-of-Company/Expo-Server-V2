@@ -39,7 +39,7 @@ class VerifyStandardParticipantApiTests : IntegrationTestSupport() {
                     personalInformationStatus = true,
                     applicationType = ApplicationType.PRE,
                     applicationDate = LocalDateTime.of(2026, 10, 1, 10, 0),
-                    occupation = Occupation.TEACHER,
+                    occupation = Occupation.TEACHER.name,
                     school = "광주소프트웨어마이스터고",
                 ),
             )

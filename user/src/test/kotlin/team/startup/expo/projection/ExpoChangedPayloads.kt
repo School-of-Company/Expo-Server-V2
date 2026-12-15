@@ -13,6 +13,7 @@ object ExpoChangedPayloads {
         deleting: Boolean = false,
         sessions: List<Long> = emptyList(),
         extra: Boolean = false,
+        features: String = "",
     ): String {
         val sessionJson =
             sessions.joinToString(",") {
@@ -22,7 +23,7 @@ object ExpoChangedPayloads {
         return """{"schemaVersion":1,"eventId":"$eventId","version":$version,"occurredAt":"2030-01-01T00:00:00.123456Z",""" +
             """"expoId":"$expoId","deleted":false,""" +
             """"expo":{"title":"예시 박람회","startedDay":"$startedDay","finishedDay":"$finishedDay","location":"광주",""" +
-            """"participantPhoneVerificationRequired":true,"deleting":$deleting},""" +
+            """"participantPhoneVerificationRequired":true,"deleting":$deleting$features},""" +
             """"standardPrograms":[],"trainingPrograms":[],"preregisterSessions":[$sessionJson]$extraJson}"""
     }
 

@@ -182,7 +182,7 @@ class ParticipantQrApiTests : IntegrationTestSupport() {
                     personalInformationStatus = true,
                     applicationType = ApplicationType.PRE,
                     applicationDate = LocalDateTime.of(2026, 10, 1, 10, 0),
-                    occupation = Occupation.TEACHER,
+                    occupation = Occupation.TEACHER.name,
                     representativeId = representativeId,
                 ),
             ).id!!

@@ -1,7 +1,5 @@
 package team.startup.expo.domain.participation.presentation.dto.response
 
-import team.startup.expo.domain.participation.entity.Occupation
-
 /** 입장 목록용 카드. 없는 id와 다른 박람회의 id는 빠진다. */
 data class EntryCardsResDto(
     val standardParticipants: List<StandardParticipantEntryCardResDto>,
@@ -14,7 +12,7 @@ data class StandardParticipantEntryCardResDto(
     val name: String,
     val phoneNumber: String?,
     val personalInformationStatus: Boolean,
-    val occupation: Occupation?,
+    val occupation: String?,
     val school: String?,
 )
 

@@ -243,7 +243,7 @@ class ManagedParticipantApiTests : IntegrationTestSupport() {
                     personalInformationStatus = true,
                     applicationType = applicationType,
                     applicationDate = LocalDateTime.of(2026, 10, 1, 10, 0),
-                    occupation = occupation,
+                    occupation = occupation?.name,
                     representativeId = representativeId,
                 ),
             ).id!!

@@ -19,6 +19,7 @@ import team.startup.expo.domain.participation.repository.StandardParticipantRepo
 import team.startup.expo.domain.training.entity.ApplicationType
 import team.startup.expo.domain.training.entity.Trainee
 import team.startup.expo.domain.training.repository.TraineeRepository
+import team.startup.expo.support.FakeExpoServer
 import team.startup.expo.support.IntegrationTestSupport
 import java.time.LocalDateTime
 
@@ -34,6 +35,8 @@ class ParticipantDetailApiTests : IntegrationTestSupport() {
 
     @BeforeEach
     fun setUp() {
+        FakeExpoServer.reset()
+        FakeExpoServer.register(EXPO, OTHER_EXPO)
         jdbcTemplate.execute("TRUNCATE TABLE tb_trainee, tb_standard_participant RESTART IDENTITY CASCADE")
     }
 
@@ -407,12 +410,15 @@ class ParticipantDetailApiTests : IntegrationTestSupport() {
     }
 
     @Test
-    fun `알 수 없는 occupation이나 너무 긴 q는 400이다`() {
+    fun `너무 긴 occupation이나 q는 400이다`() {
         standard(EXPO, "01000000001", "가")
 
         mockMvc
-            .perform(get("/internal/expos/$EXPO/standard-participants/details?occupation=ALIEN").header("X-Internal-Token", INTERNAL_TOKEN))
-            .andExpect(status().isBadRequest)
+            .perform(
+                get(
+                    "/internal/expos/$EXPO/standard-participants/details?occupation=${"A".repeat(31)}",
+                ).header("X-Internal-Token", INTERNAL_TOKEN),
+            ).andExpect(status().isBadRequest)
         mockMvc
             .perform(
                 get("/internal/expos/$EXPO/standard-participants/details?q=${"a".repeat(51)}").header("X-Internal-Token", INTERNAL_TOKEN),
