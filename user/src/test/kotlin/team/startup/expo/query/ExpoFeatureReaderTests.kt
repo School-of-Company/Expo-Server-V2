@@ -23,6 +23,7 @@ class ExpoFeatureReaderTests :
         val expoClient = mockk<ExpoClient>()
         val projection = mockk<ExpoProjectionReader>()
         val reader = ExpoPeriodReader(expoClient, CircuitBreaker.ofDefaults("expo"), projection)
+        every { projection.findFeatures(any()) } returns null
 
         fun respond(features: String?) {
             every { expoClient.getPeriod(EXPO) } returns ExpoPeriodResDto("2030-01-01", "2030-01-02", features?.let(json::readTree))
@@ -45,8 +46,8 @@ class ExpoFeatureReaderTests :
                         HttpStatus.SERVICE_UNAVAILABLE
                 }
 
-                then("프로젝션은 읽지 않는다") {
-                    verify(exactly = 0) { projection.findPeriod(any()) }
+                then("프로젝션에 기능 값이 없어 Expo를 부른다") {
+                    verify(exactly = 1) { projection.findFeatures(EXPO) }
                 }
             }
         }

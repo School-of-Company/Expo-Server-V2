@@ -31,6 +31,38 @@ class ExpoChangedEventParseTests :
             }
         }
 
+        given("기능 설정은") {
+            `when`("features 배열이 있으면") {
+                val change =
+                    consumer.parse(
+                        ExpoChangedPayloads.state(
+                            EVENT,
+                            1,
+                            features =
+                                ""","featureRevision":3,"features":[{"key":"PRE_REGISTRATION","configuredEnabled":true,"effectiveEnabled":false},""" +
+                                    """{"key":"FIELD_REGISTRATION","configuredEnabled":true,"effectiveEnabled":true}]""",
+                        ),
+                    )
+
+                then("키별 effectiveEnabled로 읽는다") {
+                    change.features shouldBe mapOf("PRE_REGISTRATION" to false, "FIELD_REGISTRATION" to true)
+                }
+            }
+
+            `when`("없거나 비었거나 깨져 있으면") {
+                val changes =
+                    listOf("", ""","features":[]""", ""","features":[{"key":"PRE_REGISTRATION"}]""")
+                        .map { consumer.parse(ExpoChangedPayloads.state(EVENT, 1, features = it)) }
+
+                then("기간은 반영하고 기능 값만 null로 둔다") {
+                    changes.forEach {
+                        it.features shouldBe null
+                        it.period shouldBe ExpoPeriod(LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 2))
+                    }
+                }
+            }
+        }
+
         given("tombstone은") {
             `when`("상태 없이 오면") {
                 val change = consumer.parse(ExpoChangedPayloads.tombstone(EVENT, 11))
