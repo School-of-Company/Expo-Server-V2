@@ -23,10 +23,16 @@ enum class ExpoFeature(
 class ExpoFeatures(
     private val effective: Map<String, Boolean>,
     private val failure: ExpectedException? = null,
+    private val fallback: (() -> ExpoFeatures)? = null,
 ) {
+    // 프로젝션 값에 키가 없을 때만 한 번 Expo를 부른다
+    private val fallen by lazy { fallback?.invoke() }
+
     fun require(feature: ExpoFeature) {
         failure?.let { throw it }
-        when (effective[feature.name]) {
+        val enabled = effective[feature.name]
+        if (enabled == null) fallen?.let { return it.require(feature) }
+        when (enabled) {
             true -> Unit
             false -> throw ExpectedException(HttpStatus.CONFLICT, "${feature.label} 기능을 사용하지 않는 박람회입니다.", code = "FEATURE_DISABLED")
             null -> throw unavailable()

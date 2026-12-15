@@ -18,7 +18,7 @@ import java.time.format.DateTimeParseException
  * 박람회 id를 반복해서 조회해도 회로가 열리지 않게 하기 위해서다. 시간 제한은 Feign의 연결·읽기 제한으로 건다.
  *
  * 프로젝션이 켜져 있으면 먼저 로컬 프로젝션([ExpoProjectionReader])을 읽고, 프로젝션에 없는 박람회만 Expo를 부른다.
- * 기능 설정([readFeatures])도 같다. 프로젝션에 기능 값이 없을 때만 Expo를 부른다.
+ * 기능 설정([readFeatures])도 같다. 프로젝션에 기능 값이 없거나, 요청한 키가 없거나, 삭제 중인 박람회면 Expo를 부른다.
  */
 @Component
 class ExpoPeriodReader(
@@ -38,9 +38,14 @@ class ExpoPeriodReader(
      * 호출 실패와 `features`가 없거나 해석할 수 없는 응답은 기본값으로 대신하지 않고 503이다. 둘 다 바로 던지지 않고
      * [ExpoFeatures.require]에서 던진다.
      */
-    fun readFeatures(expoId: String): ExpoFeatures =
+    fun readFeatures(expoId: String): ExpoFeatures {
+        val projected = expoProjectionReader.findFeatures(expoId) ?: return expoFeatures(expoId)
+        return ExpoFeatures(projected, fallback = { expoFeatures(expoId) })
+    }
+
+    private fun expoFeatures(expoId: String): ExpoFeatures =
         try {
-            ExpoFeatures(expoProjectionReader.findFeatures(expoId) ?: effectiveFeatures(expoId))
+            ExpoFeatures(effectiveFeatures(expoId))
         } catch (e: ExpectedException) {
             ExpoFeatures(emptyMap(), e)
         }

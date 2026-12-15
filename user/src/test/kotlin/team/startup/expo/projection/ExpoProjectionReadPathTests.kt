@@ -21,6 +21,7 @@ import team.startup.expo.global.client.expo.projection.ExpoProjectionReader
 import team.startup.expo.global.client.expo.projection.ExpoProjectionRepository
 import team.startup.expo.global.client.expo.projection.ExpoProjectionRow
 import team.startup.expo.global.exception.ExpectedException
+import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDate
 
 class ExpoProjectionReadPathTests :
@@ -146,6 +147,39 @@ class ExpoProjectionReadPathTests :
             }
         }
 
+        given("프로젝션 행에 요청한 기능 키가 없으면") {
+            val (periodReader, _) = readers(enabled = true)
+            every { expoClient.getPeriod(EXPO) } returns EXPO_WITH_FEATURES
+            every { repository.find(EXPO) } returns
+                ExpoProjectionRow(false, PROJECTED.startedDay, PROJECTED.finishedDay, false, mapOf("PRE_REGISTRATION" to true))
+
+            `when`("그 기능을 검사하면") {
+                val features = periodReader.readFeatures(EXPO)
+
+                then("Expo를 한 번 불러 그 값으로 검사한다") {
+                    features.require(ExpoFeature.FIELD_REGISTRATION)
+                    features.require(ExpoFeature.FIELD_REGISTRATION)
+                    verify(exactly = 1) { expoClient.getPeriod(EXPO) }
+                }
+            }
+        }
+
+        given("프로젝션 행이 삭제 중이면") {
+            val (periodReader, _) = readers(enabled = true)
+            every { expoClient.getPeriod(EXPO) } returns EXPO_WITH_FEATURES
+            every { repository.find(EXPO) } returns
+                ExpoProjectionRow(false, PROJECTED.startedDay, PROJECTED.finishedDay, true, mapOf("PRE_REGISTRATION" to false))
+
+            `when`("기능 설정을 읽으면") {
+                val features = periodReader.readFeatures(EXPO)
+
+                then("프로젝션 값을 쓰지 않고 Expo 값으로 검사한다") {
+                    features.require(ExpoFeature.PRE_REGISTRATION)
+                    verify(exactly = 1) { expoClient.getPeriod(EXPO) }
+                }
+            }
+        }
+
         given("프로젝션이 켜져 있지만 박람회가 프로젝션에 아직 없으면") {
             val (periodReader, sessionReader) = readers(enabled = true)
             every { repository.find(EXPO) } returns null
@@ -169,5 +203,13 @@ class ExpoProjectionReadPathTests :
         const val OTHER_SESSION = 8L
         val EXPO_PERIOD = ExpoPeriod(LocalDate.of(2030, 3, 1), LocalDate.of(2030, 3, 3))
         val PROJECTED = ExpoPeriod(LocalDate.of(2031, 5, 1), LocalDate.of(2031, 5, 2))
+        val EXPO_WITH_FEATURES =
+            ExpoPeriodResDto(
+                "2030-03-01",
+                "2030-03-03",
+                JsonMapper.builder().build().readTree(
+                    """[{"key":"PRE_REGISTRATION","effectiveEnabled":true},{"key":"FIELD_REGISTRATION","effectiveEnabled":true}]""",
+                ),
+            )
     }
 }

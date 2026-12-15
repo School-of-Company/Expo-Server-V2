@@ -39,11 +39,12 @@ class ExpoProjectionReader(
     }
 
     /**
-     * 프로젝션에 저장된 기능 키별 `effectiveEnabled`를 돌려준다. 행이 없거나 기능 값이 없으면(옛 이벤트, tombstone) `null`이고,
+     * 프로젝션에 저장된 기능 키별 `effectiveEnabled`를 돌려준다. 행이 없거나 삭제 중이거나 기능 값이 없으면(옛 이벤트, tombstone) `null`이고,
      * 호출자는 Expo를 부른다.
      */
     fun findFeatures(expoId: String): Map<String, Boolean>? {
-        val features = lookup(expoId)?.features
+        // 삭제 중인 박람회의 기능 값은 믿지 않고 Expo에 묻는다
+        val features = lookup(expoId)?.takeUnless { it.deleting }?.features
         if (features == null && properties.enabled && featureMissLogged.compareAndSet(false, true)) {
             log.warn("expo projection has no features, falling back to expo service call (logged once)")
         }
