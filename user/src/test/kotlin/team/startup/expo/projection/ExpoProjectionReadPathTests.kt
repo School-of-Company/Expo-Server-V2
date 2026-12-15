@@ -115,7 +115,9 @@ class ExpoProjectionReadPathTests :
                     false,
                     mapOf(
                         "PRE_REGISTRATION" to true,
+                        "FIELD_REGISTRATION" to true,
                         "COMPANION_REGISTRATION" to false,
+                        "TRAINING_PROGRAM" to true,
                     ),
                 )
 
@@ -147,17 +149,17 @@ class ExpoProjectionReadPathTests :
             }
         }
 
-        given("프로젝션 행에 요청한 기능 키가 없으면") {
+        given("프로젝션 행에 서비스가 검사하는 기능 키가 하나라도 없으면") {
             val (periodReader, _) = readers(enabled = true)
             every { expoClient.getPeriod(EXPO) } returns EXPO_WITH_FEATURES
             every { repository.find(EXPO) } returns
                 ExpoProjectionRow(false, PROJECTED.startedDay, PROJECTED.finishedDay, false, mapOf("PRE_REGISTRATION" to true))
 
-            `when`("그 기능을 검사하면") {
+            `when`("기능 설정을 읽으면") {
                 val features = periodReader.readFeatures(EXPO)
 
-                then("Expo를 한 번 불러 그 값으로 검사한다") {
-                    features.require(ExpoFeature.FIELD_REGISTRATION)
+                then("검사 전에 Expo를 불러 그 값으로 검사한다") {
+                    verify(exactly = 1) { expoClient.getPeriod(EXPO) }
                     features.require(ExpoFeature.FIELD_REGISTRATION)
                     verify(exactly = 1) { expoClient.getPeriod(EXPO) }
                 }
