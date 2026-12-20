@@ -9,7 +9,7 @@ paths:
 
 - Local run: `cp .env.example .env`, `docker compose up -d --wait`, then `./gradlew bootRun`. Health: `curl http://127.0.0.1:8085/actuator/health`.
 - `bootRun` needs a valid `JWT_PUBLIC_KEY` in `.env`; tests inject their own key (`TestJwt`).
-- Tests need the Compose PostgreSQL to be running (CI starts the same Compose file). `TestProbeController` exists only so tests can exercise security and error handling over HTTP. Focused test: `./gradlew test --tests 'fully.qualified.TestClass'`.
+- Tests need the Compose PostgreSQL to be running (CI starts the same Compose file). Expo and Form are replaced by the local `StubProvider` HTTP server; `TestProbeController` exists only so tests can exercise security and error handling over HTTP. Focused test: `./gradlew test --tests 'fully.qualified.TestClass'`.
 - Before a code PR, run the CI command: `./gradlew build ktlintCheck spotlessCheck --no-daemon`. Fix formatting with `./gradlew spotlessApply`.
 - When changing an endpoint, configuration default, or migration, update or add a test that covers the changed behavior.
 
