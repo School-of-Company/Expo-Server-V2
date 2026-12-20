@@ -30,8 +30,8 @@ jobs:
           node <<'NODE'
           const title = process.env.TITLE;
           if (!title.trim() || [...title].length > 50 ||
-              /[\p{Cc}\p{Extended_Pictographic}\p{Emoji_Presentation}]|\u20e3|^\[[^\]]+\]/u.test(title)) {
-            console.error('PR title must be a description of at most 50 characters, without a scope prefix, emojis, or control characters.');
+              /[\p{Cc}\p{Extended_Pictographic}\p{Emoji_Presentation}]|\u20e3/u.test(title)) {
+            console.error('PR title must be a description of at most 50 characters, without emojis or control characters.');
             process.exit(1);
           }
           NODE
