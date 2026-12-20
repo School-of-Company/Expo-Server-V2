@@ -1,0 +1,59 @@
+package team.startup.application.domain.application.service.impl
+
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.kafka.core.KafkaTemplate
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
+import org.springframework.stereotype.Component
+import team.startup.application.domain.application.repository.ProgramPromotionRepository
+import tools.jackson.databind.ObjectMapper
+import java.util.concurrent.TimeUnit
+
+@Configuration
+class ProgramPromotionKafkaConfig {
+    @Bean
+    fun programPromotionScheduler(): ThreadPoolTaskScheduler = ThreadPoolTaskScheduler().apply { setThreadNamePrefix("program-promotion-") }
+
+    @Bean
+    fun promotionProducer(
+        @Value("\${application.promotions.bootstrap-servers:}") servers: String,
+    ): KafkaTemplate<String, String> {
+        require(servers.isNotBlank()) { "APPLICATION_PROMOTIONS_BOOTSTRAP_SERVERS must be configured" }
+        return kafkaTemplate(servers)
+    }
+}
+
+@Component
+class ProgramPromotionPublisher(
+    private val repository: ProgramPromotionRepository,
+    @Qualifier("promotionProducer") private val producer: KafkaTemplate<String, String>,
+    private val mapper: ObjectMapper,
+    private val policy: ProgramPromotionPolicy,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Scheduled(fixedDelayString = "\${application.promotions.delay-ms:5000}", scheduler = "programPromotionScheduler")
+    fun publishDue() {
+        val cutoff = policy.cutoff()
+        repository.due(cutoff).forEach { eventId ->
+            try {
+                repository.publish(eventId, cutoff) { event ->
+                    require(event.participantId in 1..9007199254740991 && event.programId in 1..9007199254740991)
+                    producer
+                        .send("application.program-session.promoted", eventId.toString(), mapper.writeValueAsString(event))
+                        .get(35, TimeUnit.SECONDS)
+                }
+            } catch (exception: Exception) {
+                if (exception is InterruptedException || exception.cause is InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+                log.warn("Program promotion publish deferred: {} ({})", eventId, exception.javaClass.simpleName)
+            }
+        }
+    }
+}
