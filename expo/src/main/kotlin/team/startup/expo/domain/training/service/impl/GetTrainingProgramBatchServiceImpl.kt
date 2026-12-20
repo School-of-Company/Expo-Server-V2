@@ -1,0 +1,44 @@
+package team.startup.expo.domain.training.service.impl
+
+import org.springframework.data.repository.findByIdOrNull
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import team.startup.expo.domain.expo.repository.ExpoRepository
+import team.startup.expo.domain.expo.service.ExpoFeatureSupport
+import team.startup.expo.domain.expo.service.ProgramPolicySupport
+import team.startup.expo.domain.training.presentation.dto.request.TrainingProgramBatchRequest
+import team.startup.expo.domain.training.presentation.dto.response.TrainingProgramResponse
+import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.training.service.GetTrainingProgramBatchService
+import team.startup.expo.global.exception.ExpectedException
+
+@Service
+class GetTrainingProgramBatchServiceImpl(
+    private val expoRepository: ExpoRepository,
+    private val policies: ProgramPolicySupport,
+    private val features: ExpoFeatureSupport,
+    private val trainingProgramRepository: TrainingProgramRepository,
+) : GetTrainingProgramBatchService {
+    @Transactional(readOnly = true)
+    override fun execute(
+        expoId: String,
+        request: TrainingProgramBatchRequest,
+    ): List<TrainingProgramResponse> {
+        expoRepository.findByIdOrNull(expoId)
+            ?: throw ExpectedException(HttpStatus.NOT_FOUND, "박람회를 찾을 수 없습니다.")
+
+        // 중복 ID는 한 번만 반환하고, 없는 ID나 다른 박람회 ID가 하나라도 있으면 일부만 돌려주지 않는다
+        policies.ensureAvailable(expoId)
+        val programIds = request.programIds.distinct()
+        val programs = trainingProgramRepository.findAllByIdInAndExpoId(programIds, expoId)
+        if (programs.size != programIds.size) {
+            throw ExpectedException(HttpStatus.NOT_FOUND, "연수 프로그램을 찾지 못했습니다.")
+        }
+
+        val enabled = features.enabled(expoId, "TRAINING_PROGRAM")
+        return programs.sortedBy { it.id }.map { program ->
+            TrainingProgramResponse.from(program, expoId, policies.policy(program.policyJson), featureEnabled = enabled)
+        }
+    }
+}
