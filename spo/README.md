@@ -21,6 +21,8 @@ docker compose up -d --wait
 - 헬스체크: `curl http://127.0.0.1:8085/actuator/health` → `{"status":"UP"}`
 - 설정은 `application.yaml` 하나로 관리하고 환경별 값은 환경 변수로 넣습니다. `.env`는 로컬에서만 읽습니다.
 - 기본 설정은 로컬 Compose PostgreSQL에만 접속합니다. Eureka 클라이언트는 아직 의존성에 없어 서비스 등록을 하지 않습니다.
+- 오류 응답은 `{"status": 409, "message": "..."}` 한 가지 형식입니다.
+- 로그는 stdout에 JSON 한 줄씩 나옵니다(Expo 서비스 공통 형식). 요청 1건당 접근 로그 1줄이 `module=HttpAccess`로 남습니다.
 - `.env.example`의 계정은 로컬 전용입니다. 실제 비밀값은 커밋하지 않습니다.
 
 ## DB 마이그레이션
