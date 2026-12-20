@@ -27,7 +27,7 @@ concurrency:
 jobs:
   deploy:
     if: github.event_name == 'pull_request' || github.ref_name == 'main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # 운영 서버(glibc 2.39)와 같은 환경이어야 한다. 아래 런타임 일치 검사 참고
     timeout-minutes: 20
     env:
       SVC: gateway
