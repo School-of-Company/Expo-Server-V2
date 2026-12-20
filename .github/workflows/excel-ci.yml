@@ -29,8 +29,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v5
-      - name: Prepare local settings
-        run: cp .env.example .env
+      - name: Start local PostgreSQL
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait
         working-directory: excel
       - name: Build, test and check formatting
         run: ./gradlew build ktlintCheck spotlessCheck --no-daemon
@@ -42,3 +44,11 @@ jobs:
           name: test-reports
           path: excel/build/reports/tests/test
           if-no-files-found: ignore
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs
+        working-directory: excel
+      - name: Stop services
+        if: always()
+        run: docker compose down
+        working-directory: excel
