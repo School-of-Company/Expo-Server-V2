@@ -1,0 +1,59 @@
+# 보안 업데이트만 받는다.
+# - open-pull-requests-limit 가 0 이라 버전 업데이트 PR 은 열리지 않는다. schedule 은 형식상 필요할 뿐이다.
+# - 보안 업데이트 PR 은 Dependabot 경고가 있을 때만 열리고, 항상 기본 브랜치(main)로 향한다.
+# - 서비스 CI 가 PR 제목을 "[scope] 설명" 형식으로 검사하므로 접두사를 "[global] " 로 맞춘다.
+#   접두사가 공백으로 끝나야 Dependabot 이 콜론을 붙이지 않는다.
+version: 2
+
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "[global] "
+    labels:
+      - "dependencies"
+
+  # npm 과 pnpm 잠금 파일을 모두 이 항목이 맡는다.
+  - package-ecosystem: "npm"
+    directories:
+      - "/gateway"
+      - "/config"
+      - "/form"
+      - "/notification"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "[global] "
+    labels:
+      - "dependencies"
+
+  # 서비스마다 빌드가 따로 있다. 루트 빌드는 없다.
+  - package-ecosystem: "gradle"
+    directories:
+      - "/user"
+      - "/expo"
+      - "/application"
+      - "/attendance"
+      - "/excel"
+      - "/spo"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "[global] "
+    labels:
+      - "dependencies"
+
+  - package-ecosystem: "cargo"
+    directory: "/monitoring/digest-rs"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "[global] "
+    labels:
+      - "dependencies"
