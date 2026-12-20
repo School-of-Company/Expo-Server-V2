@@ -1,0 +1,40 @@
+# Expo Spo Server
+
+박람회 생성 도우미 "스포"의 백엔드 서버입니다. 현재는 초기 프로젝트 구성 단계입니다.
+
+## 개발 환경
+
+- JDK 21, Kotlin 2.3.21, Spring Boot 4.1.1, Gradle 9.7.1 (Expo-Report-Server와 같은 버전)
+- PostgreSQL 17.6, Docker Compose v2
+- Spring MVC, Validation, Actuator, Flyway
+
+## 로컬 실행
+
+```bash
+cp .env.example .env
+chmod 600 .env
+docker compose up -d --wait
+./gradlew bootRun
+```
+
+- 서버는 `http://127.0.0.1:8085`, DB는 `127.0.0.1:35433`에 뜹니다. 둘 다 루프백에만 바인딩됩니다.
+- 헬스체크: `curl http://127.0.0.1:8085/actuator/health` → `{"status":"UP"}`
+- 설정은 `application.yaml` 하나로 관리하고 환경별 값은 환경 변수로 넣습니다. `.env`는 로컬에서만 읽습니다.
+- 기본 설정은 로컬 Compose PostgreSQL에만 접속합니다. Eureka 클라이언트는 아직 의존성에 없어 서비스 등록을 하지 않습니다.
+- `.env.example`의 계정은 로컬 전용입니다. 실제 비밀값은 커밋하지 않습니다.
+
+## DB 마이그레이션
+
+Flyway가 기동 시 `src/main/resources/db/migration`의 스크립트를 전용 `spo` 스키마에 적용합니다.
+스키마가 없으면 Flyway가 만들고 이력 테이블(`spo.flyway_schema_history`)도 같은 스키마에 둡니다.
+
+## 검증
+
+```bash
+# CI와 같은 검증 (PostgreSQL이 실행 중이어야 함)
+./gradlew build ktlintCheck spotlessCheck --no-daemon
+# 포맷 수정
+./gradlew spotlessApply
+# DB 중지 (데이터 볼륨 유지)
+docker compose down
+```
