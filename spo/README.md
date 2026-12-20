@@ -6,12 +6,14 @@
 
 - JDK 21, Kotlin 2.3.21, Spring Boot 4.1.1, Gradle 9.7.1 (Expo-Report-Server와 같은 버전)
 - PostgreSQL 17.6, Docker Compose v2
-- Spring MVC, Validation, Actuator, Flyway
+- Spring MVC, Validation, Security(JWT), Actuator, Flyway
 
 ## 로컬 실행
 
 ```bash
 cp .env.example .env
+# JWT_PUBLIC_KEY: 로컬 Expo-User-Server의 JWT_PRIVATE_KEY에서 공개키를 뽑아 넣는다(비어 있으면 기동 실패)
+#   openssl pkey -in user-private.pem -pubout | awk 'NF {printf "%s\\n", $0}'
 chmod 600 .env
 docker compose up -d --wait
 ./gradlew bootRun
@@ -21,6 +23,7 @@ docker compose up -d --wait
 - 헬스체크: `curl http://127.0.0.1:8085/actuator/health` → `{"status":"UP"}`
 - 설정은 `application.yaml` 하나로 관리하고 환경별 값은 환경 변수로 넣습니다. `.env`는 로컬에서만 읽습니다.
 - 기본 설정은 로컬 Compose PostgreSQL에만 접속합니다. Eureka 클라이언트는 아직 의존성에 없어 서비스 등록을 하지 않습니다.
+- `/spo/**`는 관리자(`ROLE_ADMIN`) JWT가 필요합니다. `/actuator/health`, `/actuator/prometheus`만 토큰 없이 열리고 그 밖의 경로는 거절합니다.
 - 오류 응답은 `{"status": 409, "message": "..."}` 한 가지 형식입니다.
 - 로그는 stdout에 JSON 한 줄씩 나옵니다(Expo 서비스 공통 형식). 요청 1건당 접근 로그 1줄이 `module=HttpAccess`로 남습니다.
 - `.env.example`의 계정은 로컬 전용입니다. 실제 비밀값은 커밋하지 않습니다.
