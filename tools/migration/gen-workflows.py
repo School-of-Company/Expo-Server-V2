@@ -110,6 +110,10 @@ def add_step_workdirs(lines, f):
         has = lambda k: any(re.match(rf"^  {k}:", l) for l in keys)
         if has("run") and seen and not job_default and not has("working-directory"):
             step.append(" " * (ind + 2) + f"working-directory: {f}")
+        # pnpm/action-setup 은 version 이 없으면 루트 package.json 의 packageManager 를 읽는다 → 폴더의 것을 가리킨다
+        if any(re.match(r"^  uses:\s*pnpm/action-setup", l) for l in keys) and not any(re.match(r"^\s+(version|package_json_file):", l) for l in keys):
+            if not has("with"): step.append(" " * (ind + 2) + "with:")
+            step.append(" " * (ind + 4) + f"package_json_file: {f}/package.json")
         if any(re.match(r"^  uses:\s*actions/checkout", l) for l in keys) and not any(re.match(r"^\s+path:", l) for l in keys):
             seen = True
         out += step + tail

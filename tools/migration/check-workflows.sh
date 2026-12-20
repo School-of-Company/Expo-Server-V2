@@ -39,6 +39,8 @@ for p in sorted(wf.glob("*.yml")):
                     wd = st.get("working-directory") or jwd
                     if seen and not (wd or "").startswith(f): bad(f"{p.name} {jn}: checkout 뒤 run 단계에 working-directory 없음: {st.get('name')}")
                     if not seen and wd: bad(f"{p.name} {jn}: checkout 전 run 단계에 working-directory={wd}")
+                if str(st.get("uses", "")).startswith("pnpm/action-setup") and not ({"version", "package_json_file"} & set(st.get("with") or {})):
+                    bad(f"{p.name} {jn}: pnpm/action-setup 에 version/package_json_file 없음")
                 if str(st.get("uses", "")).startswith("actions/checkout") and "path" not in (st.get("with") or {}): seen = True
         if "defaults" in d: bad(f"{p.name}: 최상위 defaults 가 있음")
         if "deploy" in p.name and "push" in on and (on["push"] or {}).get("branches") != ["main"]: bad(f"{p.name}: push branches")
