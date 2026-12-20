@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 const yaml = require('js-yaml');
 
 const workflow = yaml.load(
-  readFileSync(join(__dirname, '../.github/workflows/deploy.yml'), 'utf8'),
+  readFileSync(join(__dirname, '../../.github/workflows/gateway-deploy.yml'), 'utf8'),
 );
 const job = workflow.jobs.deploy;
 const step = (name) => job.steps.find((entry) => entry.name === name);
