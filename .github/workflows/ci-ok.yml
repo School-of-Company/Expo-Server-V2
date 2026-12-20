@@ -1,0 +1,44 @@
+name: ci-ok
+
+# 필수 체크는 이 job 하나만 건다. 서비스별 CI 는 path 필터 때문에 PR 마다 도는 게 다르므로,
+# 이 job 이 같은 커밋의 다른 체크가 모두 끝나길 기다렸다가 하나라도 실패했으면 실패한다.
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  checks: read
+
+concurrency:
+  group: ci-ok-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ci-ok:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 다른 체크가 끝나길 기다린다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # 다른 워크플로가 체크를 등록할 시간을 준다.
+          sleep 60
+          for _ in $(seq 80); do
+            runs=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" --paginate \
+              --jq '.check_runs[] | select(.name != "ci-ok") | [.name, .status, (.conclusion // "-")] | @tsv')
+            pending=$(awk -F'\t' '$2 != "completed"' <<< "$runs" | grep -c . || true)
+            if [ "$pending" = 0 ]; then
+              echo "$runs"
+              bad=$(awk -F'\t' '$3 ~ /^(failure|cancelled|timed_out|action_required)$/' <<< "$runs")
+              if [ -n "$bad" ]; then
+                echo "::error::실패한 체크가 있습니다"; echo "$bad"; exit 1
+              fi
+              echo "모든 체크 통과 (또는 돌 체크 없음)"; exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::40분 안에 끝나지 않은 체크가 있습니다"; echo "$runs"; exit 1
