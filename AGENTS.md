@@ -17,14 +17,14 @@ with its own build, its own rules and its own deployment. There is no root build
 
 ## Work inside one folder
 
-- Before you change a service, read `<folder>/AGENTS.md`, `<folder>/CLAUDE.md` and the files in
-  `<folder>/.claude/rules/` whose paths match the files in scope. They hold that service's architecture,
-  contracts, logging, database and run commands. A session started at the repository root does not load
-  them for you.
-- Read and follow the root `.claude/rules/*.md` whose paths match the files in scope. When a folder rule
-  and a root rule differ, the folder rule wins for files in that folder.
+- Service rules live in `.claude/rules/<folder>/` (`.claude/rules/user/`, `.claude/rules/gateway/`, ...).
+  Before you change a service, read the files there whose `paths` match the files in scope. They hold
+  that service's architecture, contracts, logging, database and run commands.
+- Shared rules are the files directly under `.claude/rules/`. When a service rule and a shared rule
+  differ, the service rule wins for files in that folder.
+- File paths and commands written inside a service rule are relative to that service's folder.
 - Run build, test and lint commands from inside the service folder (`cd user && ./gradlew test`).
-- The folder rules were written when each service had its own repository. Where they say "this
+- The service rules were written when each service had its own repository. Where they say "this
   repository", read "this folder". Where they name another repository (`Expo-Config-Server`,
   `Expo-Gateway`), read the matching folder.
 - Change one service per pull request. Do not change another folder unless the task asks for it. Each
