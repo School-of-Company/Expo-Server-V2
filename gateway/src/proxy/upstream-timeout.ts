@@ -7,7 +7,7 @@
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 60_000;
 
 // Own file so ProxyModule and ProxyController don't import it from each
-// other (see .claude/rules/architecture.md on circular token imports).
+// other (see .claude/rules/gateway/architecture.md on circular token imports).
 export const UPSTREAM_TIMEOUT_MS = Symbol('UPSTREAM_TIMEOUT_MS');
 
 // Limit on opening a NEW TCP connection to an instance, separate from the idle

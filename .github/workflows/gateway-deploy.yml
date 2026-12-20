@@ -7,7 +7,6 @@ on:
     paths:
       - 'gateway/**'
       - '!gateway/**/*.md'
-      - '!gateway/.claude/**'
       - '!gateway/monitoring/**'
       - '!gateway/docker-compose.yml'
   pull_request:
