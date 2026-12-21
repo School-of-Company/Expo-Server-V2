@@ -1,6 +1,6 @@
 <div align="center">
 
-<img width="1289" height="725" alt="EXPO" src="https://github.com/user-attachments/assets/b3809b01-8f9c-4ae6-915c-d8df7279e95d" />
+<img width="1289" height="725" alt="EXPO" src=".github/assets/expo.png" />
 
 <h1>EXPO Server</h1>
 
