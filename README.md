@@ -8,6 +8,7 @@
 
 <br/>
 
+<img alt="Release" src="https://img.shields.io/github/v/release/School-of-Company/Expo-Server-V2?style=flat-square&color=green" />
 <img alt="Repo size" src="https://img.shields.io/github/repo-size/School-of-Company/Expo-Server-V2?style=flat-square" />
 <img alt="Last commit" src="https://img.shields.io/github/last-commit/School-of-Company/Expo-Server-V2?style=flat-square&color=red" />
 <img alt="Top language" src="https://img.shields.io/github/languages/top/School-of-Company/Expo-Server-V2?style=flat-square" />
@@ -16,7 +17,6 @@
 
 EXPO는 교원 연수와 박람회의 사전 신청부터 현장 등록까지 한 번에 처리하는 서비스입니다.<br/>
 참가자는 박람회와 연수 프로그램을 신청하고 QR로 입장하며, 운영자는 신청 현황과 출석을 관리합니다.<br/>
-<sub>이 저장소는 EXPO 서버 전체를 담은 모노레포입니다.</sub>
 
 <br/>
 
