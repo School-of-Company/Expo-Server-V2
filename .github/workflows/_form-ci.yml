@@ -4,6 +4,9 @@ name: form CI (reusable)
 on:
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   # 테스트 범위를 한 곳에서 정한다.
   # - tests=full: 병합 대기열, main으로 가는 PR, import 그래프로 따라갈 수 없는 파일(의존성·TS/빌드/테스트 설정·
@@ -13,12 +16,13 @@ jobs:
   # - migration: 전체 실행 대상이거나 엔티티·마이그레이션·DB 설정이 바뀌면 마이그레이션을 검증한다.
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       tests: ${{ steps.scope.outputs.tests }}
       e2e: ${{ steps.scope.outputs.e2e }}
       migration: ${{ steps.scope.outputs.migration }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -55,8 +59,9 @@ jobs:
   verify:
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -106,6 +111,7 @@ jobs:
   integration:
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17-alpine
@@ -120,7 +126,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -160,6 +166,7 @@ jobs:
   e2e:
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # 부팅 때 필수로 검사하는 설정. 외부 서비스는 호출하지 않으므로 형식만 맞는 가짜 값이다.
     env:
       USER_SERVICE_URL: http://localhost:1
@@ -186,7 +193,7 @@ jobs:
           --health-retries 10
     steps:
       - if: needs.scope.outputs.e2e != 'skip'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - if: needs.scope.outputs.e2e != 'skip'
         uses: pnpm/action-setup@v4
@@ -224,6 +231,7 @@ jobs:
   migration:
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     services:
@@ -241,7 +249,7 @@ jobs:
           --health-retries 10
     steps:
       - if: needs.scope.outputs.migration == 'run'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - if: needs.scope.outputs.migration == 'run'
         uses: pnpm/action-setup@v4
@@ -274,6 +282,7 @@ jobs:
     needs: [verify, integration, e2e, migration]
     if: failure()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # 대기열 실패는 ref(gh-readonly-queue/develop/pr-316-…)만으로는 어느 PR인지 알기 어려워, PR 번호와 실패한 잡을 적는다.
       - name: 실패 내용 정리

@@ -33,6 +33,7 @@ jobs:
       node: ${{ steps.select.outputs.node }}
       form: ${{ steps.select.outputs.form }}
       monitoring: ${{ steps.select.outputs.monitoring }}
+      workflows: ${{ steps.select.outputs.workflows }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,6 +49,14 @@ jobs:
           config=.github/ci-services.json
           all=$(jq -r '[.kotlin[].folder] + .node + ["form", "monitoring"] | join(" ")' "$config")
 
+          # 서비스 폴더를 추가하고 목록에 넣지 않으면 그 폴더는 CI 없이 통과한다. 여기서 막는다.
+          unknown=$(comm -23 <(git ls-tree -d --name-only HEAD | grep -v '^\.' | sort) <(tr ' ' '\n' <<< "$all" | sort))
+          if [ -n "$unknown" ]; then
+            echo "::error::CI 대상 목록(.github/ci-services.json)에 없는 폴더가 있습니다: $(tr '\n' ' ' <<< "$unknown")"
+            exit 1
+          fi
+          workflows=true
+
           case "$EVENT" in
             workflow_dispatch) selected=${SERVICES:-$all} ;;
             pull_request) base=HEAD^1 ;; # PR 은 머지 커밋을 checkout 하므로 첫 부모가 base 다
@@ -59,6 +68,7 @@ jobs:
               selected=$all # 새 브랜치나 강제 갱신처럼 비교 기준이 없으면 전부 돌린다
             else
               changed=$(git diff --name-only "$base" HEAD)
+              grep -q '^\.github/workflows/' <<< "$changed" || workflows=false
               # CI 자체가 바뀌면 전부 돌린다
               if grep -qE '^\.github/(ci-services\.json|workflows/(ci|_[a-z-]+-ci)\.yml)$' <<< "$changed"; then
                 selected=$all
@@ -76,6 +86,7 @@ jobs:
             echo "node=$(jq -c --arg s " $selected " '[.node[] | select(. as $f | $s | contains(" " + $f + " "))]' "$config")"
             echo "form=$(has form)"
             echo "monitoring=$(has monitoring)"
+            echo "workflows=$workflows"
           } | tee -a "$GITHUB_OUTPUT"
 
   kotlin:
@@ -117,8 +128,24 @@ jobs:
     if: needs.changes.outputs.monitoring == 'true'
     uses: ./.github/workflows/_monitoring-ci.yml
 
+  # 워크플로 파일은 머지 전에는 실행해 볼 수 없는 것이 많아 문법이라도 검사한다.
+  workflows:
+    name: workflows / lint
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color
+
   ci-ok:
-    needs: [changes, kotlin, node, form, monitoring]
+    needs: [changes, kotlin, node, form, monitoring, workflows]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
