@@ -26,69 +26,65 @@ EXPO는 교원 연수와 박람회의 사전 신청부터 현장 등록까지 �
 
 <table>
   <tr>
-    <th width="90">구분</th>
-    <th width="150">서비스</th>
-    <th width="260">역할</th>
-    <th width="220">스택</th>
+    <td align="center" width="190">
+      <a href="gateway"><b>gateway</b></a><br/>
+      <sub>인증과 라우팅</sub><br/><br/>
+      <img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" />
+    </td>
+    <td align="center" width="190">
+      <a href="config"><b>config</b></a><br/>
+      <sub>설정 서버</sub><br/><br/>
+      <img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" />
+    </td>
+    <td align="center" width="190">
+      <a href="user"><b>user</b></a><br/>
+      <sub>회원과 참가자</sub><br/><br/>
+      <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
+    </td>
+    <td align="center" width="190">
+      <a href="expo"><b>expo</b></a><br/>
+      <sub>박람회 정보</sub><br/><br/>
+      <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
+    </td>
   </tr>
   <tr>
-    <td rowspan="2" align="center"><b>입구</b></td>
-    <td><a href="gateway"><b>gateway</b></a></td>
-    <td>인증과 라우팅</td>
-    <td><img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" /></td>
+    <td align="center" width="190">
+      <a href="application"><b>application</b></a><br/>
+      <sub>신청과 등록</sub><br/><br/>
+      <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
+    </td>
+    <td align="center" width="190">
+      <a href="attendance"><b>attendance</b></a><br/>
+      <sub>출석과 QR 입장</sub><br/><br/>
+      <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
+    </td>
+    <td align="center" width="190">
+      <a href="form"><b>form</b></a><br/>
+      <sub>신청 문항</sub><br/><br/>
+      <img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" />
+    </td>
+    <td align="center" width="190">
+      <a href="notification"><b>notification</b></a><br/>
+      <sub>문자 알림</sub><br/><br/>
+      <img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" />
+    </td>
   </tr>
   <tr>
-    <td><a href="config"><b>config</b></a></td>
-    <td>설정 서버</td>
-    <td><img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td rowspan="5" align="center"><b>도메인</b></td>
-    <td><a href="user"><b>user</b></a></td>
-    <td>회원과 참가자</td>
-    <td><img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" /> <img alt="Spring Boot" src="https://img.shields.io/badge/Spring%20Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td><a href="expo"><b>expo</b></a></td>
-    <td>박람회 정보</td>
-    <td><img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" /> <img alt="Spring Boot" src="https://img.shields.io/badge/Spring%20Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td><a href="application"><b>application</b></a></td>
-    <td>신청과 등록</td>
-    <td><img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" /> <img alt="Spring Boot" src="https://img.shields.io/badge/Spring%20Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td><a href="attendance"><b>attendance</b></a></td>
-    <td>출석과 QR 입장</td>
-    <td><img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" /> <img alt="Spring Boot" src="https://img.shields.io/badge/Spring%20Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td><a href="form"><b>form</b></a></td>
-    <td>신청 문항</td>
-    <td><img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td rowspan="3" align="center"><b>지원</b></td>
-    <td><a href="notification"><b>notification</b></a></td>
-    <td>문자 알림</td>
-    <td><img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td><a href="excel"><b>excel</b></a></td>
-    <td>엑셀 내보내기</td>
-    <td><img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" /> <img alt="Spring Boot" src="https://img.shields.io/badge/Spring%20Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td><a href="spo"><b>spo</b></a></td>
-    <td>박람회 생성 도우미 "스포"</td>
-    <td><img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" /> <img alt="Spring Boot" src="https://img.shields.io/badge/Spring%20Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white" /></td>
-  </tr>
-  <tr>
-    <td rowspan="1" align="center"><b>운영</b></td>
-    <td><a href="monitoring"><b>monitoring</b></a></td>
-    <td>모니터링</td>
-    <td><img alt="Rust" src="https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white" /></td>
+    <td align="center" width="190">
+      <a href="excel"><b>excel</b></a><br/>
+      <sub>엑셀 내보내기</sub><br/><br/>
+      <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
+    </td>
+    <td align="center" width="190">
+      <a href="spo"><b>spo</b></a><br/>
+      <sub>박람회 생성 도우미</sub><br/><br/>
+      <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
+    </td>
+    <td align="center" width="190">
+      <a href="monitoring"><b>monitoring</b></a><br/>
+      <sub>모니터링</sub><br/><br/>
+      <img alt="Rust" src="https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white" />
+    </td>
   </tr>
 </table>
 
