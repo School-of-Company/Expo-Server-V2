@@ -23,7 +23,8 @@ const settings = {
 };
 
 assert.equal(workflow.permissions.contents, 'read');
-assert.ok(workflow.on.pull_request);
+assert.equal(workflow.on.pull_request, undefined);
+assert.equal(job.if, "github.ref_name == 'main'");
 assert.equal(job['timeout-minutes'], 20);
 assert.equal(job.env.REMOTE_ROOT, '/srv/users/projects/2026/team1/expo');
 assert.deepEqual(workflow.on.push.branches, ['main']);
@@ -31,14 +32,6 @@ for (const entry of job.steps.filter((entry) => entry.uses)) {
   assert.match(entry.uses, /@[a-f0-9]{40}$/);
 }
 assert.equal(job.steps[1].with['persist-credentials'], false);
-for (const name of [
-  'Validate deployment settings',
-  'Package',
-  'Configure SSH',
-  'Upload and deploy',
-]) {
-  assert.equal(step(name).if, "github.event_name != 'pull_request'");
-}
 const validate = step('Validate deployment settings').run;
 assert.equal(run(validate, settings).status, 0);
 for (const key of Object.keys(settings)) {
@@ -101,7 +94,7 @@ try {
   );
   assert.equal(readFileSync(calls, 'utf8').trim().split('\n').length, 1);
   console.log(
-    'PASS: deployment settings, PR isolation, SSH options and runtime mismatch guard',
+    'PASS: deployment settings, main-only trigger, SSH options and runtime mismatch guard',
   );
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

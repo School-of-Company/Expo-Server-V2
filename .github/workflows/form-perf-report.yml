@@ -199,7 +199,7 @@ jobs:
           comment_id=$(jq -r '.id // empty' "$WORK/existing.json")
           jq -r '.body // empty' "$WORK/existing.json" > "$WORK/existing.md"
           status_description=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100" \
-            --jq '[.[] | select(.context == "perf-budget")][0].description // empty')
+            --jq '[.[] | select(.context == "form / perf-budget")][0].description // empty')
           # 쓰기 직전에 head를 다시 본다. 그 사이 새 push가 있었으면 쓰지 않는다.
           [[ "$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha')" == "$HEAD_SHA" ]] || { echo "PR의 head가 바뀜"; exit 0; }
           set +e
@@ -211,7 +211,7 @@ jobs:
           (( decision == 0 )) || exit "$decision"
 
           gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" \
-            -f context=perf-budget -f target_url="$REPORT_URL" \
+            -f context="form / perf-budget" -f target_url="$REPORT_URL" \
             -f state="$(jq -r '.state' "$WORK/out/status.json")" \
             -f description="$(jq -r '.description' "$WORK/out/status.json")" > /dev/null
           if [[ -n "$comment_id" ]]; then

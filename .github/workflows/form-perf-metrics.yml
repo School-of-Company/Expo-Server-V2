@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   measure:
+    name: form / perf
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -44,7 +45,7 @@ jobs:
       - name: 시작 시각 기록
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
         with:

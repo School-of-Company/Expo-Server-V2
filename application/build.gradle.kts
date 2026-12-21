@@ -47,6 +47,11 @@ dependencies {
     implementation("org.springframework.cloud:spring-cloud-starter-openfeign")
     implementation("tools.jackson.module:jackson-module-kotlin")
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
+    // 들어온 W3C traceparent를 잇고(없으면 새로 시작) traceId·spanId를 MDC에 둔다. Feign 호출에도 traceparent를 싣는다.
+    // Tempo가 아직 없어 span exporter는 넣지 않는다(spring-boot-starter-opentelemetry는 OTLP exporter를 함께 가져온다)
+    implementation("org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry")
+    implementation("io.micrometer:micrometer-tracing-bridge-otel")
+    implementation("io.github.openfeign:feign-micrometer")
     implementation("net.logstash.logback:logstash-logback-encoder:9.0")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-redis-test")
@@ -79,12 +84,14 @@ allOpen {
 tasks.withType<Test> {
     useJUnitPlatform()
     systemProperty("application.internal-token", "test-token")
+    // CI 가 테스트를 여러 러너로 나눠 돌린다. 형식은 "번호/전체" (예: -PciTestShard=2/4).
     providers.gradleProperty("ciTestShard").orNull?.let { shard ->
-        require(shard == "1" || shard == "2") { "Unknown ciTestShard: $shard" }
+        val (index, total) = shard.split("/").map(String::toInt)
+        require(index in 1..total) { "Unknown ciTestShard: $shard" }
         inputs.property("ciTestShard", shard)
         exclude { element ->
             val className = element.name.substringBefore('$').removeSuffix(".class")
-            !element.isDirectory && ((className.hashCode() and 1) + 1) != shard.toInt()
+            !element.isDirectory && Math.floorMod(className.hashCode(), total) + 1 != index
         }
         outputs.doNotCacheIf("CI shards must execute their tests") { true }
     }

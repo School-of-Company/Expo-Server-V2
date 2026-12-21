@@ -8,6 +8,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
+    "prepare": "git config core.hooksPath .githooks || true",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
@@ -20,6 +21,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "ci": "pnpm run lint:ci && tsc --noEmit --incremental false && pnpm test --runInBand && pnpm test:e2e --runInBand && pnpm run build",
     "test:integration": "jest --config ./test/integration/jest.json --runInBand",
     "ops:sms-readiness": "node dist/ops/sms-readiness.cli.js",
     "start:group-message-harness": "ts-node test/harness/admin-group-message-harness.ts"
@@ -30,6 +32,8 @@
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/schedule": "^6.1.3",
     "@nestjs/swagger": "^11.4.7",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/core": "^3.1.2",
     "@school-of-company/nestjs-eureka": "^0.1.0",
     "cockatiel": "4.0.0",
     "ioredis": "^6.0.0",

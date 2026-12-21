@@ -1,0 +1,36 @@
+name: pr-title
+
+# PR 제목 규칙은 레포 전체에 하나만 둔다: '[scope] 설명'. scope 는 폴더 이름, global, ci/cd 중 하나이고 쉼표로 여러 개를 쓸 수 있다.
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: PR 제목 형식 검증
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [[ "$BASE_REF" == "main" && "$TITLE" =~ ^v[0-9]{8}\.[0-9]+$ ]]; then
+            exit 0
+          fi
+          scope='(application|attendance|config|excel|expo|form|gateway|monitoring|notification|spo|user|global|ci/cd)'
+          if [[ ! "$TITLE" =~ ^\[$scope(,\ ?$scope)*\]\ .+ ]]; then
+            echo "PR 제목은 '[scope] 설명' 형식이어야 합니다 (예: [user] 로그인 오류 수정, [global] 문서 정리)." >&2
+            echo "scope 는 폴더 이름, global, ci/cd 중 하나입니다. 여러 개는 쉼표로 구분합니다." >&2
+            echo "main 으로 가는 릴리스 PR 은 'vYYYYMMDD.n' 형식을 씁니다 (예: v20261222.1)." >&2
+            echo "현재 제목: $TITLE" >&2
+            exit 1
+          fi

@@ -47,7 +47,11 @@ class ProgramAttendanceExcelServiceImpl(
         programId: Long,
     ): ExcelFile {
         if (programId <= 0) throw ExpectedException(HttpStatus.BAD_REQUEST, "회차 ID는 양수여야 합니다.")
-        return try {
+        return wrapExcelFailure(
+            { "출석 원천 조회 또는 파일 생성에 실패했습니다." },
+            HttpStatus.BAD_GATEWAY,
+            logFailure = { e -> log.error("프로그램 출석 엑셀 생성 실패: {} {}", e.javaClass.simpleName, e.message) },
+        ) {
             val id = expoId.toString()
             if (expo.expo(id) == null) throw ExpectedException(HttpStatus.NOT_FOUND, "박람회를 찾을 수 없습니다.")
             val program =
@@ -69,6 +73,7 @@ class ProgramAttendanceExcelServiceImpl(
                     }
                 } ?: throw ExpectedException(HttpStatus.NOT_FOUND, "프로그램을 찾을 수 없습니다.")
             // ponytail: 기존 FILTER 대상 조회(스냅샷·커서·10,000건 상한·행사 검증)를 그대로 쓴다. STANDARD 양식은 필터를 바꾸지 않는다.
+            // 한 회차의 신청이 1만 건을 넘어 413이 나면 회차 전용 조회로 바꾼다.
             val applications =
                 downloads
                     .targets(
@@ -83,13 +88,19 @@ class ProgramAttendanceExcelServiceImpl(
             val people =
                 when (programType) {
                     SessionType.STANDARD -> {
-                        downloads
-                            .readAll { user.standardParticipantPage(id, it) }
-                            .associate { it.participantId to AttendancePerson(it.name, it.school.requiredText()) }
+                        (applications.map { it.participantId } + records.mapNotNull { it.participantId })
+                            .distinct()
+                            .chunked(UserClient.MAX_ENTRY_CARD_IDS)
+                            .flatMap { user.entryCards(id, it, emptyList()).standardParticipants }
+                            .associate { it.participantId to AttendancePerson(it.name, it.school) }
                     }
 
                     SessionType.TRAINING -> {
-                        downloads.readAll { user.traineePage(id, it) }.associate { it.traineeId to AttendancePerson(it.name, it.school) }
+                        (applications.mapNotNull { it.traineeId } + records.mapNotNull { it.traineeId })
+                            .distinct()
+                            .chunked(UserClient.MAX_ENTRY_CARD_IDS)
+                            .flatMap { user.entryCards(id, emptyList(), it).trainees }
+                            .associate { it.traineeId to AttendancePerson(it.name, it.school) }
                     }
                 }
             val (confirmed, mismatched) = combine(programType, applications, records, people)
@@ -97,12 +108,6 @@ class ProgramAttendanceExcelServiceImpl(
                 "attachment; filename=\"Program_Attendance_${programType}_$programId.xlsx\"",
                 renderProgramAttendance(programType, programId, program, confirmed, mismatched),
             )
-        } catch (e: ExpectedException) {
-            throw e
-        } catch (e: Exception) {
-            // 메시지는 공급자 이름과 상태만 담는다(원인·URL·본문 없음)
-            log.error("프로그램 출석 엑셀 생성 실패: {} {}", e.javaClass.simpleName, e.message)
-            throw ExpectedException(HttpStatus.BAD_GATEWAY, "출석 원천 조회 또는 파일 생성에 실패했습니다.")
         }
     }
 }

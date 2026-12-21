@@ -1,16 +1,18 @@
 package team.startup.report.global.security
 
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.web.SecurityFilterChain
-import team.startup.report.global.swagger.SwaggerProperties
+import tools.jackson.databind.json.JsonMapper
 
 @Configuration
 class SwaggerSecurityConfig(
-    private val properties: SwaggerProperties,
+    @Value("\${swagger.enabled:false}") private val enabled: Boolean,
+    private val jsonMapper: JsonMapper,
 ) {
     @Bean
     @Order(2)
@@ -20,9 +22,12 @@ class SwaggerSecurityConfig(
             .csrf { it.disable() }
             .formLogin { it.disable() }
             .httpBasic { it.disable() }
-            .exceptionHandling { it.authenticationEntryPoint { _, response, _ -> response.sendError(403) } }
-            .authorizeHttpRequests {
-                if (properties.enabled) it.requestMatchers(HttpMethod.GET, *PATHS).permitAll()
+            .exceptionHandling {
+                it.authenticationEntryPoint { _, response, _ ->
+                    response.writeError(jsonMapper, 403, "접근 권한이 없습니다.")
+                }
+            }.authorizeHttpRequests {
+                if (enabled) it.requestMatchers(HttpMethod.GET, *PATHS).permitAll()
                 it.anyRequest().denyAll()
             }
         return http.build()

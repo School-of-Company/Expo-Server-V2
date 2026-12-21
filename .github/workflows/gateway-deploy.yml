@@ -1,32 +1,26 @@
 name: gateway Deploy
 
-# main 에 머지되면 배포한다 (glink.kr ~/expo, 개발/운영 구분 없는 단일 환경). PR 에서는 테스트만 돈다.
+# main 에 머지되면 배포한다 (glink.kr ~/expo, 개발/운영 구분 없는 단일 환경). 테스트는 CI 가 맡고 여기서는 빌드만 한다.
 on:
   push:
     branches: [main]
     paths:
       - 'gateway/**'
       - '!gateway/**/*.md'
-      - '!gateway/.claude/**'
       - '!gateway/monitoring/**'
       - '!gateway/docker-compose.yml'
-  pull_request:
-    branches: [main, develop]
-    paths:
-      - 'gateway/**'
-      - '.github/workflows/gateway-*.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: gateway-deploy-gateway-${{ github.event.pull_request.number || github.ref_name }}
+  group: gateway-deploy-gateway-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   deploy:
-    if: github.event_name == 'pull_request' || github.ref_name == 'main'
+    if: github.ref_name == 'main'
     runs-on: ubuntu-24.04 # 운영 서버(glibc 2.39)와 같은 환경이어야 한다. 아래 런타임 일치 검사 참고
     timeout-minutes: 20
     env:
@@ -38,7 +32,6 @@ jobs:
       USER: ${{ vars.EXPO_SSH_USER }}
     steps:
       - name: Validate deployment settings
-        if: github.event_name != 'pull_request'
         run: |
           : "${HOST:?Set EXPO_SSH_HOST}" "${PORT:?Set EXPO_SSH_PORT}" "${USER:?Set EXPO_SSH_USER}"
           : "${REMOTE_ROOT:?Set REMOTE_ROOT}"
@@ -62,30 +55,18 @@ jobs:
         run: npm ci
         working-directory: gateway
 
-      # 테스트가 실패하면 업로드 전에 멈춘다.
-      - name: Test
-        run: |
-          npm test
-          npm run test:e2e
-          npx tsc -p tsconfig.build.json --noEmit
-          npx eslint "{src,apps,libs,test}/**/*.ts"
-          node test/deploy-workflow.check.cjs
-        working-directory: gateway
-
       - name: Build
         run: |
           npm run build
         working-directory: gateway
 
       - name: Package
-        if: github.event_name != 'pull_request'
         run: |
           npm prune --omit=dev
           tar czf release.tar.gz dist node_modules package.json
         working-directory: gateway
 
       - name: Configure SSH
-        if: github.event_name != 'pull_request'
         env:
           SSH_KEY: ${{ secrets.EXPO_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.EXPO_SSH_KNOWN_HOSTS }}
@@ -98,7 +79,6 @@ jobs:
         working-directory: gateway
 
       - name: Upload and deploy
-        if: github.event_name != 'pull_request'
         run: |
           SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
           RUNTIME_CHECK='JSON.stringify([process.platform, process.arch, process.versions.modules, process.report.getReport().header.glibcVersionRuntime || "musl"])'

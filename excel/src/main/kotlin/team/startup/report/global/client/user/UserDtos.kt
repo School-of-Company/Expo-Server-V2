@@ -1,6 +1,5 @@
 package team.startup.report.global.client.user
 
-import team.startup.report.domain.excel.service.ApplicationType
 import tools.jackson.databind.JsonNode
 
 /** User `InformationResDto`. 신청 답변은 문항 제목, 설문 답변은 문항 ID가 키다. [questions]는 제출 당시 스냅샷이고 없으면 null. */
@@ -57,24 +56,12 @@ data class TraineeDetail(
     val registration: InformationResDto? = null,
 )
 
-data class StandardParticipantBrief(
-    val participantId: Long,
-    val name: String?,
-    val phoneNumber: String?,
-    val personalInformationStatus: Boolean?,
-)
-
 data class StandardParticipantName(
     val participantId: Long,
     val name: String?,
 )
 
-data class TraineeName(
-    val traineeId: Long,
-    val name: String?,
-)
-
-/** User `EntryCardsResDto` 중 입장 기록 엑셀에 쓰는 값만 받는다. 전화번호·동의 정보는 받지 않는다. */
+/** User `EntryCardsResDto` 중 입장 기록·프로그램 출석 엑셀에 쓰는 값만 받는다. 전화번호·동의 정보는 받지 않는다. */
 data class EntryCards(
     val standardParticipants: List<StandardParticipantEntryCard>,
     val trainees: List<TraineeEntryCard>,
@@ -85,10 +72,28 @@ data class StandardParticipantEntryCard(
     val participantId: Long,
     val name: String?,
     val occupation: String?,
+    val school: String? = null,
 )
 
 /** 연수자는 직업이 없다(운영 기준상 모두 교원). */
 data class TraineeEntryCard(
     val traineeId: Long,
     val name: String?,
+    val school: String? = null,
 )
+
+internal fun <T> readAll(
+    cursorError: () -> String = { "Check failed." },
+    fetch: (Long?) -> DetailPage<T>,
+): List<T> {
+    val items = mutableListOf<T>()
+    var cursor: Long? = null
+    do {
+        val page = fetch(cursor)
+        items += page.items
+        val next = page.nextCursor
+        check(next == null || (page.items.isNotEmpty() && (cursor == null || next > cursor)), cursorError)
+        cursor = next
+    } while (cursor != null)
+    return items
+}
