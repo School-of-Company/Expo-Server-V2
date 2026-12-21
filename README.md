@@ -44,6 +44,12 @@ EXPO는 교원 연수와 박람회의 사전 신청부터 현장 등록까지 �
 <table>
   <tr>
     <td align="center">
+      <a href="https://github.com/suuuuuuminnnnnn">
+        <img src="https://avatars.githubusercontent.com/u/168920170?v=4" width="100" height="100" /><br/>
+        조수민
+      </a>
+    </td>
+    <td align="center">
       <a href="https://github.com/cfcromn">
         <img src="https://avatars.githubusercontent.com/u/203099345?v=4" width="100" height="100" /><br/>
         박하민
@@ -59,12 +65,6 @@ EXPO는 교원 연수와 박람회의 사전 신청부터 현장 등록까지 �
       <a href="https://github.com/chaeeun-09">
         <img src="https://avatars.githubusercontent.com/u/189111559?v=4" width="100" height="100" /><br/>
         박채은
-      </a>
-    </td>
-    <td align="center">
-      <a href="https://github.com/suuuuuuminnnnnn">
-        <img src="https://avatars.githubusercontent.com/u/168920170?v=4" width="100" height="100" /><br/>
-        조수민
       </a>
     </td>
   </tr>
