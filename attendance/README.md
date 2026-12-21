@@ -37,5 +37,4 @@ set -a; . ./.env; set +a
 ## 참고
 
 - [서비스 간 계약](docs/service-contracts.md)
-- [스캔 권한과 박람회 서비스 장애](docs/scan-authorization.md)
 - 헬스 체크: `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`

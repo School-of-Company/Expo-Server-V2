@@ -37,6 +37,5 @@ pnpm run test:e2e           # e2e 테스트
 
 ## 참고
 
-- [운영 메모](docs/operations.md): 마이그레이션, 설문 답변 제출 복구, 박람회 프로젝션, 내부 API, 로그 형식
 - [신청 폼 답변 계약](docs/program-form-answer-contract.md)
 - 부하 테스트는 [`load-test/`](load-test)에 있습니다.

@@ -30,5 +30,4 @@ npm run test:e2e  # e2e 테스트
 
 ## 참고
 
-- [Gateway 설정](docs/configuration.md): SMS 요청 수 제한, 클라이언트 IP(`trustedProxies`), 참가자 쿠키·CORS·CSRF, 통합 API 문서
 - 부하 테스트는 [`load-test/`](load-test)에 있습니다.

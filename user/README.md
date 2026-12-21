@@ -32,7 +32,3 @@ set -a; . ./.env; set +a
 
 - `JWT_PRIVATE_KEY`는 액세스 토큰 서명 키입니다. 다른 서비스는 여기서 뽑은 공개키로 토큰을 검증합니다.
 - `BOOTSTRAP_ADMIN_NICKNAME`은 빈 DB에서 첫 관리자를 만들 때만 씁니다.
-
-## 참고
-
-- [운영 메모](docs/operations.md): 첫 관리자 만들기, Swagger, 박람회 프로젝션, 방문일 등록 연계, 명찰 자동 출력 큐

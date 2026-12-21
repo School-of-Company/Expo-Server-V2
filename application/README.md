@@ -34,5 +34,4 @@ SPRING_PROFILES_ACTIVE=local ./gradlew bootRun    # 8080
 
 ## 참고
 
-- [API 문서와 등록 완료 기준](docs/registration-completion.md)
 - 기능별 설계와 계약은 [`docs/`](docs)에 있습니다.

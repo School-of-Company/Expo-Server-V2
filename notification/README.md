@@ -34,4 +34,3 @@ pnpm run test:integration   # 실제 Kafka·Redis를 쓰는 통합 테스트
 
 - [이벤트와 설정](docs/events-and-config.md)
 - [메트릭](docs/metrics.md)
-- [Swagger API 문서](docs/swagger.md)
