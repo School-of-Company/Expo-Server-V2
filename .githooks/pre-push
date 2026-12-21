@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# 강제 push 를 막는다. 원격 브랜치의 커밋이 올리려는 이력에 없으면 거부한다.
+# 건너뛰려면 git push --no-verify.
+set -euo pipefail
+
+zero=0000000000000000000000000000000000000000
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # 새 브랜치를 올리거나 브랜치를 지우는 경우는 검사할 것이 없다
+  [[ "$remote_sha" == "$zero" || "$local_sha" == "$zero" ]] && continue
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2> /dev/null; then
+    echo "${remote_ref#refs/heads/} 에 원격의 커밋을 덮어쓰는 push 는 할 수 없습니다 ($local_ref)." >&2
+    echo "원격 변경을 먼저 받아 주세요: git pull. 이력을 고쳐야 하면 새 커밋으로 고칩니다." >&2
+    exit 1
+  fi
+done
