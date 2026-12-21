@@ -1,7 +1,7 @@
 # 보안 업데이트만 받는다.
 # - open-pull-requests-limit 가 0 이라 버전 업데이트 PR 은 열리지 않는다. schedule 은 형식상 필요할 뿐이다.
 # - 보안 업데이트 PR 은 Dependabot 경고가 있을 때만 열리고, 항상 기본 브랜치(main)로 향한다.
-# - 서비스 CI 가 PR 제목을 "[scope] 설명" 형식으로 검사하므로 접두사를 "[global] " 로 맞춘다.
+# - pr-title 워크플로가 PR 제목을 "[scope] 설명" 형식으로 검사하므로 접두사를 "[global] " 로 맞춘다.
 #   접두사가 공백으로 끝나야 Dependabot 이 콜론을 붙이지 않는다.
 version: 2
 

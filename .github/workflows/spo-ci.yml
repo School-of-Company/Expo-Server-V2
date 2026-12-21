@@ -1,54 +1,30 @@
 name: spo CI
 
 on:
+  pull_request:
+    paths:
+      - 'spo/**'
+      - '!spo/**/*.md'
+      - '.github/workflows/spo-*.yml'
+      - '.github/workflows/_kotlin-ci.yml'
   push:
     branches: [main, develop]
     paths:
       - 'spo/**'
-  pull_request:
-    paths:
-      - 'spo/**'
-      - '.github/workflows/spo-*.yml'
+      - '!spo/**/*.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: spo-ci-${{ github.workflow }}-${{ github.ref }}
+  group: spo-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v5
-      - name: Start local PostgreSQL
-        run: |
-          cp .env.example .env
-          docker compose up -d --wait
-        working-directory: spo
-      - name: Build, test and check formatting
-        run: ./gradlew build ktlintCheck spotlessCheck --no-daemon
-        working-directory: spo
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-reports
-          path: spo/build/reports/tests/test
-          if-no-files-found: ignore
-      - name: Show service logs on failure
-        if: failure()
-        run: docker compose logs
-        working-directory: spo
-      - name: Stop services
-        if: always()
-        run: docker compose down
-        working-directory: spo
+  ci:
+    uses: ./.github/workflows/_kotlin-ci.yml
+    with:
+      folder: spo
+      gradle-args: build ktlintCheck spotlessCheck
+      compose: true

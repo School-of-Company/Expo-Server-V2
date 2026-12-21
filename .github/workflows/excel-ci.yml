@@ -1,44 +1,30 @@
 name: excel CI
 
 on:
+  pull_request:
+    paths:
+      - 'excel/**'
+      - '!excel/**/*.md'
+      - '.github/workflows/excel-*.yml'
+      - '.github/workflows/_kotlin-ci.yml'
   push:
     branches: [main, develop]
     paths:
       - 'excel/**'
-  pull_request:
-    paths:
-      - 'excel/**'
-      - '.github/workflows/excel-*.yml'
+      - '!excel/**/*.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: excel-ci-${{ github.workflow }}-${{ github.ref }}
+  group: excel-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v5
-      - name: Prepare local settings
-        run: cp .env.example .env
-        working-directory: excel
-      - name: Build, test and check formatting
-        run: ./gradlew build ktlintCheck spotlessCheck --no-daemon
-        working-directory: excel
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-reports
-          path: excel/build/reports/tests/test
-          if-no-files-found: ignore
+  ci:
+    uses: ./.github/workflows/_kotlin-ci.yml
+    with:
+      folder: excel
+      gradle-args: build ktlintCheck spotlessCheck
+      env-file: true
