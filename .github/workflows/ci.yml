@@ -9,6 +9,8 @@ on:
   # main·develop push 에서도 돌려야 Gradle 캐시가 PR 끼리 공유된다.
   push:
     branches: [main, develop]
+  # 머지 큐에서도 ci-ok 가 결과를 내야 큐가 진행된다.
+  merge_group:
   workflow_dispatch:
     inputs:
       services:
@@ -44,6 +46,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
           SERVICES: ${{ inputs.services }}
         run: |
           config=.github/ci-services.json
@@ -60,6 +63,7 @@ jobs:
           case "$EVENT" in
             workflow_dispatch) selected=${SERVICES:-$all} ;;
             pull_request) base=HEAD^1 ;; # PR 은 머지 커밋을 checkout 하므로 첫 부모가 base 다
+            merge_group) base=$QUEUE_BASE ;;
             *) base=$BEFORE ;;
           esac
 
@@ -116,10 +120,10 @@ jobs:
     with:
       folder: ${{ matrix.folder }}
 
-  # form 은 PR 의 변경 범위를 보고 테스트를 골라 돌리므로 PR 에서만 돈다.
+  # form 은 PR 의 변경 범위를 보고 테스트를 골라 돌리므로 PR 과 머지 큐에서만 돈다. 머지 큐에서는 전체를 돌린다.
   form:
     needs: changes
-    if: needs.changes.outputs.form == 'true' && github.event_name == 'pull_request'
+    if: needs.changes.outputs.form == 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     uses: ./.github/workflows/_form-ci.yml
     secrets: inherit
 
