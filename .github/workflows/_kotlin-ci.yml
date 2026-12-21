@@ -29,8 +29,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: test${{ matrix.shard != '' && format(' ({0})', matrix.shard) || '' }}
+  check:
+    name: check${{ matrix.shard != '' && format(' ({0})', matrix.shard) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

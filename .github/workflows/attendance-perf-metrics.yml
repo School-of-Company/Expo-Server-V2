@@ -36,6 +36,7 @@ concurrency:
 
 jobs:
   measure:
+    name: attendance / perf
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

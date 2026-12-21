@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   measure:
+    name: form / perf
     runs-on: ubuntu-latest
     services:
       postgres:
