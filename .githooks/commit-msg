@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# 커밋 메시지 형식을 검사한다. 건너뛰려면 git commit --no-verify.
+set -euo pipefail
+
+subject=$(grep -v '^#' "$1" | head -n1 || true)
+
+# git 이 만든 메시지는 그대로 둔다
+if [[ "$subject" =~ ^(Merge|Revert)\  || "$subject" =~ ^(fixup|squash|amend)!\  ]]; then
+  exit 0
+fi
+
+if [[ ! "$subject" =~ ^(feat|fix|docs|style|refactor|perf|test|chore|ci|build|revert)\([a-z0-9/,-]+\):\ .+ ]]; then
+  echo "커밋 메시지는 'type(scope): 설명' 형식이어야 합니다 (예: fix(user): 로그인 오류 수정)." >&2
+  echo "type: feat fix docs style refactor perf test chore ci build revert" >&2
+  echo "현재 제목: $subject" >&2
+  exit 1
+fi
+
+# AI 를 공동 저자로 넣거나 도구 서명을 남기지 않는다
+if grep -v '^#' "$1" | grep -qiE '^co-authored-by:.*(claude|anthropic|copilot|chatgpt|openai|codex|cursor|gemini)|generated with \[?(claude|chatgpt|copilot|codex|cursor|gemini)'; then
+  echo "커밋 메시지에 AI 공동 저자나 도구 서명이 있습니다. 지운 뒤 다시 커밋해 주세요." >&2
+  exit 1
+fi
