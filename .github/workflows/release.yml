@@ -30,9 +30,7 @@ jobs:
             echo "::error::PR 제목이 버전 형식(vYYYYMMDD.n)이 아니라 Release 를 만들지 않았습니다: $TAG"
             exit 1
           fi
-          # 릴리스 노트는 PR 본문에서 release-pr.yml 이 만든 구간을 쓴다
-          printf '%s\n' "$BODY" | tr -d '\r' |
-            sed -n '/<!-- release-notes:start -->/,/<!-- release-notes:end -->/p' |
-            grep -vE '^<!-- release-notes:(start|end) -->$|^다음 버전: ' > notes.md || true
+          # 릴리스 노트는 PR 본문을 그대로 쓴다
+          printf '%s\n' "$BODY" | tr -d '\r' > notes.md
           [ -s notes.md ] || echo "릴리스 PR: $PR_URL" > notes.md
           gh release create "$TAG" --repo "$REPO" --target "$SHA" --title "$TAG" --notes-file notes.md
