@@ -46,10 +46,10 @@ $ pnpm run start:prod
 
 ## CI
 
-PRs targeting `develop` or `main` run `pr-title`, `lint`, and `verify` on
-opened, edited, synchronize, and reopened events. Titles may use the existing
-plain-language convention without a `[scope]` prefix, with at most 50 characters
-and no emojis. Blank titles and control characters are also rejected.
+PRs that touch `notification/` run `pnpm run ci` (lint, type check, unit and e2e
+tests, build) through `.github/workflows/ci.yml`. Run the same command locally
+before pushing. The PR title is checked once for the whole repository by
+`.github/workflows/pr-title.yml` (`[scope] description`).
 
 CI uses Node.js 22.23.3 and pnpm 11.10.0 (pinned in `package.json`), with a pnpm
 cache and frozen lockfile installation. Only `@swc/core` dependency builds are

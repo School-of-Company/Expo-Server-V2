@@ -1,18 +1,11 @@
-name: form CI
+name: form CI (reusable)
 
+# form 의 CI 본체. ci.yml 이 PR 에서 호출한다.
 on:
-  pull_request:
-    branches: [develop, main]
-    paths:
-      - 'form/**'
-      - '.github/workflows/form-*.yml'
-  # 병합 대기열(develop)에서도 필수 체크가 돌아야 대기열이 진행된다.
-  merge_group:
+  workflow_call:
 
-# 같은 PR에 새 push가 오면 이전 실행을 취소한다.
-concurrency:
-  group: form-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
   # 테스트 범위를 한 곳에서 정한다.
@@ -23,12 +16,13 @@ jobs:
   # - migration: 전체 실행 대상이거나 엔티티·마이그레이션·DB 설정이 바뀌면 마이그레이션을 검증한다.
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       tests: ${{ steps.scope.outputs.tests }}
       e2e: ${{ steps.scope.outputs.e2e }}
       migration: ${{ steps.scope.outputs.migration }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -65,8 +59,9 @@ jobs:
   verify:
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -81,6 +76,11 @@ jobs:
           cache-dependency-path: form/pnpm-lock.yaml
 
       - run: pnpm install --frozen-lockfile
+        working-directory: form
+
+      # 로컬 pre-commit 훅은 건너뛸 수 있으므로 CI 에서도 린트를 돌린다.
+      - name: 린트
+        run: pnpm run lint
         working-directory: form
 
       - name: 단위 테스트 영향 범위
@@ -111,6 +111,7 @@ jobs:
   integration:
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17-alpine
@@ -125,7 +126,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -165,6 +166,7 @@ jobs:
   e2e:
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # 부팅 때 필수로 검사하는 설정. 외부 서비스는 호출하지 않으므로 형식만 맞는 가짜 값이다.
     env:
       USER_SERVICE_URL: http://localhost:1
@@ -191,7 +193,7 @@ jobs:
           --health-retries 10
     steps:
       - if: needs.scope.outputs.e2e != 'skip'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - if: needs.scope.outputs.e2e != 'skip'
         uses: pnpm/action-setup@v4
@@ -229,6 +231,7 @@ jobs:
   migration:
     needs: scope
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     services:
@@ -246,7 +249,7 @@ jobs:
           --health-retries 10
     steps:
       - if: needs.scope.outputs.migration == 'run'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - if: needs.scope.outputs.migration == 'run'
         uses: pnpm/action-setup@v4
@@ -279,6 +282,7 @@ jobs:
     needs: [verify, integration, e2e, migration]
     if: failure()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # 대기열 실패는 ref(gh-readonly-queue/develop/pr-316-…)만으로는 어느 PR인지 알기 어려워, PR 번호와 실패한 잡을 적는다.
       - name: 실패 내용 정리

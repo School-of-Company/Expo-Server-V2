@@ -321,11 +321,12 @@ $ npm run test:cov
 
 ## Deployment
 
-GitHub Actions (`.github/workflows/deploy.yml`) runs tests and the build for
-pull requests into `develop` or `main` without packaging, SSH credentials or
-remote deployment. **Only a push to `main` deploys** (or a manual
-`workflow_dispatch` on `main`); merging into `develop` deploys nothing. The
-server is a single environment, so there is no separate dev deployment.
+Pull requests run `npm run ci` (lint, type check, unit and e2e tests, the
+deploy workflow check and the build) through `.github/workflows/ci.yml`.
+`.github/workflows/gateway-deploy.yml` only builds and deploys; it does not run
+tests. **Only a push to `main` deploys** (or a manual `workflow_dispatch` on
+`main`); merging into `develop` deploys nothing. The server is a single
+environment, so there is no separate dev deployment.
 Documentation, `.claude/`, local monitoring and `docker-compose.yml` changes do
 not trigger a push deploy.
 

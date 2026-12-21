@@ -84,12 +84,14 @@ allOpen {
 tasks.withType<Test> {
     useJUnitPlatform()
     systemProperty("application.internal-token", "test-token")
+    // CI 가 테스트를 여러 러너로 나눠 돌린다. 형식은 "번호/전체" (예: -PciTestShard=2/4).
     providers.gradleProperty("ciTestShard").orNull?.let { shard ->
-        require(shard == "1" || shard == "2") { "Unknown ciTestShard: $shard" }
+        val (index, total) = shard.split("/").map(String::toInt)
+        require(index in 1..total) { "Unknown ciTestShard: $shard" }
         inputs.property("ciTestShard", shard)
         exclude { element ->
             val className = element.name.substringBefore('$').removeSuffix(".class")
-            !element.isDirectory && ((className.hashCode() and 1) + 1) != shard.toInt()
+            !element.isDirectory && Math.floorMod(className.hashCode(), total) + 1 != index
         }
         outputs.doNotCacheIf("CI shards must execute their tests") { true }
     }

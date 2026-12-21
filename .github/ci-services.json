@@ -1,0 +1,11 @@
+{
+  "kotlin": [
+    { "folder": "application", "compose": true, "spring-profile": "local", "shards": "[\"1/4\", \"2/4\", \"3/4\", \"4/4\"]" },
+    { "folder": "attendance" },
+    { "folder": "excel", "env-file": true },
+    { "folder": "expo" },
+    { "folder": "spo", "compose": true },
+    { "folder": "user" }
+  ],
+  "node": ["config", "gateway", "notification"]
+}

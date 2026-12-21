@@ -1,18 +1,8 @@
-name: monitoring CI
+name: monitoring CI (reusable)
 
+# monitoring 의 CI 본체. ci.yml 이 호출한다.
 on:
-  pull_request:
-    paths:
-      - 'monitoring/**'
-      - '.github/workflows/monitoring-*.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'monitoring/**'
-
-concurrency:
-  group: monitoring-ci-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 permissions:
   contents: read
@@ -28,7 +18,7 @@ jobs:
       run:
         working-directory: monitoring/digest-rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -53,10 +43,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 비교 기준 Node digest checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: School-of-Company/Expo-Monitoring
           path: monitoring/expo-monitoring
@@ -91,7 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 이미지 빌드
         run: docker build -t digest-rs digest-rs
