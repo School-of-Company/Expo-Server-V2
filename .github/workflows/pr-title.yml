@@ -5,16 +5,18 @@ on:
   pull_request:
     branches: [main, develop]
     types: [opened, edited, synchronize, reopened]
+  # 필수 체크가 머지 큐에서도 보고되어야 큐가 진행된다. 큐에서는 job 을 건너뛴다 (건너뜀은 통과로 본다).
+  merge_group:
 
 permissions: {}
 
 concurrency:
-  group: pr-title-${{ github.event.pull_request.number }}
+  group: pr-title-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   pr-title:
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
