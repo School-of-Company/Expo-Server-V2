@@ -9,7 +9,6 @@
 <br/>
 
 <img alt="Release" src="https://img.shields.io/github/v/release/School-of-Company/Expo-Server-V2?style=flat-square&color=green" />
-<img alt="Release" src="https://img.shields.io/github/v/release/School-of-Company/Expo-Server-V2?style=flat-square&color=4285F4" />
 <img alt="Repo size" src="https://img.shields.io/github/repo-size/School-of-Company/Expo-Server-V2?style=flat-square" />
 <img alt="Last commit" src="https://img.shields.io/github/last-commit/School-of-Company/Expo-Server-V2?style=flat-square&color=red" />
 <img alt="Top language" src="https://img.shields.io/github/languages/top/School-of-Company/Expo-Server-V2?style=flat-square" />
