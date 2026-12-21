@@ -76,8 +76,9 @@ jobs:
           GRADLE_ARGS: ${{ inputs.gradle-args }}
           SHARD_ARG: ${{ matrix.shard != 0 && format('-PciTestShard={0}', matrix.shard) || '' }}
         # 두 값은 여러 인자로 나뉘어야 하므로 따옴표로 묶지 않는다
-        # shellcheck disable=SC2086
-        run: ./gradlew $GRADLE_ARGS $SHARD_ARG --no-daemon
+        run: |
+          # shellcheck disable=SC2086
+          ./gradlew $GRADLE_ARGS $SHARD_ARG --no-daemon
 
       - name: Upload test reports
         if: failure()
