@@ -1,6 +1,6 @@
 name: Kotlin CI (reusable)
 
-# Kotlin 서비스의 CI 본체. 서비스별 <폴더>-ci.yml 은 트리거와 입력만 정하고 이 파일을 호출한다.
+# Kotlin 서비스의 CI 본체. ci.yml 이 서비스별 입력을 넣어 호출한다.
 on:
   workflow_call:
     inputs:
@@ -8,10 +8,6 @@ on:
         description: 서비스 폴더 이름
         required: true
         type: string
-      gradle-args:
-        description: gradlew 에 넘길 태스크와 옵션. build 는 테스트와 ktlint 를 포함한다
-        type: string
-        default: build
       env-file:
         description: .env.example 을 .env 로 복사한다
         type: boolean
@@ -25,16 +21,16 @@ on:
         type: string
         default: ''
       shards:
-        description: 테스트를 나눠 돌릴 shard 번호의 JSON 배열. [0] 이면 나누지 않는다
+        description: 테스트를 나눠 돌릴 shard 의 JSON 배열 (예 ["1/2", "2/2"]). [""] 이면 나누지 않는다
         type: string
-        default: '[0]'
+        default: '[""]'
 
 permissions:
   contents: read
 
 jobs:
   test:
-    name: test${{ matrix.shard != 0 && format(' ({0})', matrix.shard) || '' }}
+    name: test${{ matrix.shard != '' && format(' ({0})', matrix.shard) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -71,20 +67,17 @@ jobs:
           PROFILE: ${{ inputs.spring-profile }}
         run: echo "SPRING_PROFILES_ACTIVE=$PROFILE" >> "$GITHUB_ENV"
 
+      # build 는 테스트와 ktlint·spotless 검사를 포함한다
       - name: Build, test and check formatting
         env:
-          GRADLE_ARGS: ${{ inputs.gradle-args }}
-          SHARD_ARG: ${{ matrix.shard != 0 && format('-PciTestShard={0}', matrix.shard) || '' }}
-        # 두 값은 여러 인자로 나뉘어야 하므로 따옴표로 묶지 않는다
-        run: |
-          # shellcheck disable=SC2086
-          ./gradlew $GRADLE_ARGS $SHARD_ARG --no-daemon
+          SHARD: ${{ matrix.shard }}
+        run: ./gradlew build ${SHARD:+-PciTestShard="$SHARD"} --no-daemon
 
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-reports-${{ inputs.folder }}-${{ matrix.shard }}
+          name: test-reports-${{ inputs.folder }}-${{ strategy.job-index }}
           path: |
             ${{ inputs.folder }}/build/reports/tests/test
             ${{ inputs.folder }}/build/test-results/test/*.xml

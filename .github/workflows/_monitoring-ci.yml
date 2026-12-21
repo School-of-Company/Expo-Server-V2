@@ -1,18 +1,8 @@
-name: monitoring CI
+name: monitoring CI (reusable)
 
+# monitoring 의 CI 본체. ci.yml 이 호출한다.
 on:
-  pull_request:
-    paths:
-      - 'monitoring/**'
-      - '.github/workflows/monitoring-*.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'monitoring/**'
-
-concurrency:
-  group: monitoring-ci-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 permissions:
   contents: read

@@ -1,0 +1,60 @@
+name: Node CI (reusable)
+
+# Node 서비스의 CI 본체. 무엇을 검사할지는 각 서비스 package.json 의 ci 스크립트가 정한다.
+# 로컬에서도 같은 명령(npm run ci / pnpm run ci)으로 CI 와 같은 검사를 돌릴 수 있다.
+on:
+  workflow_call:
+    inputs:
+      folder:
+        description: 서비스 폴더 이름
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.folder }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # lockfile 로 패키지 매니저를 정한다
+      - id: pm
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            echo "name=pnpm"; echo "lock=pnpm-lock.yaml"
+          else
+            echo "name=npm"; echo "lock=package-lock.json"
+          fi >> "$GITHUB_OUTPUT"
+
+      # package.json 의 packageManager(pnpm 버전)를 따른다
+      - uses: pnpm/action-setup@v4
+        if: steps.pm.outputs.name == 'pnpm'
+        with:
+          package_json_file: ${{ inputs.folder }}/package.json
+
+      # 서버가 Node 26 으로 실행한다
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: ${{ steps.pm.outputs.name }}
+          cache-dependency-path: ${{ inputs.folder }}/${{ steps.pm.outputs.lock }}
+
+      - name: Install
+        env:
+          PM: ${{ steps.pm.outputs.name }}
+        run: |
+          if [ "$PM" = pnpm ]; then pnpm install --frozen-lockfile; else npm ci; fi
+
+      - name: Run ci script
+        env:
+          PM: ${{ steps.pm.outputs.name }}
+        run: |
+          "$PM" run ci

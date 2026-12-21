@@ -1,6 +1,6 @@
 name: excel Deploy
 
-# main 에 머지되면 배포한다 (glink.kr ~/expo, 개발/운영 구분 없는 단일 환경)
+# main 에 머지되면 배포한다 (glink.kr ~/expo, 개발/운영 구분 없는 단일 환경). 테스트는 CI 가 맡고 여기서는 빌드만 한다.
 on:
   push:
     branches: [main]
@@ -22,5 +22,4 @@ jobs:
     with:
       folder: excel
       svc: report
-      env-file: true
     secrets: inherit

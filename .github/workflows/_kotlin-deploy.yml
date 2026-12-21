@@ -13,22 +13,6 @@ on:
         description: 서버의 서비스 이름 (폴더 이름과 다를 수 있다. attendance=attention, excel=report)
         required: true
         type: string
-      env-file:
-        description: .env.example 을 .env 로 복사한다
-        type: boolean
-        default: false
-      compose:
-        description: 테스트 전에 폴더의 docker compose 를 띄운다
-        type: boolean
-        default: false
-      spring-profile:
-        description: 테스트에 쓸 SPRING_PROFILES_ACTIVE. 서버 실행에는 쓰이지 않는다
-        type: string
-        default: ''
-      test-shards:
-        description: 테스트를 순서대로 나눠 돌릴 shard 번호 (공백 구분). 비우면 한 번에 돌린다
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -53,38 +37,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Prepare .env
-        if: inputs.env-file || inputs.compose
-        run: cp .env.example .env
-
-      - name: Start test services
-        if: inputs.compose
-        run: docker compose up -d --wait
-
-      - name: Set Spring profile
-        if: inputs.spring-profile != ''
-        env:
-          PROFILE: ${{ inputs.spring-profile }}
-        run: echo "SPRING_PROFILES_ACTIVE=$PROFILE" >> "$GITHUB_ENV"
-
-      # build = 테스트·린트(ktlint/spotless) + bootJar. 테스트가 실패하면 업로드 전에 멈춘다.
-      # 테스트 전체를 JVM 하나로 돌리면 힙이 부족한 서비스는 test-shards 로 나눠 돌린다.
-      - name: Build and test
-        env:
-          SHARDS: ${{ inputs.test-shards }}
-        run: |
-          if [ -z "$SHARDS" ]; then
-            ./gradlew build --no-daemon
-          else
-            for shard in $SHARDS; do
-              ./gradlew test -PciTestShard="$shard" --no-daemon
-            done
-            ./gradlew build -x test --no-daemon
-          fi
-
-      - name: Stop test services
-        if: always() && inputs.compose
-        run: docker compose down
+      # 테스트와 린트는 CI 가 맡는다. 배포는 실행 가능한 jar 만 만든다.
+      - name: Build
+        run: ./gradlew bootJar --no-daemon
 
       - name: Package
         run: |

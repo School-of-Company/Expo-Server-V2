@@ -1,0 +1,134 @@
+name: CI
+
+# CI 의 입구는 이 파일 하나다. 바뀐 폴더를 골라 그 서비스의 검사만 돌리고, 마지막 ci-ok 가 결과를 모은다.
+# 필수 체크는 ci-ok 하나만 건다. 서비스 목록과 서비스별 설정은 .github/ci-services.json 에 있다.
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened]
+  # main·develop push 에서도 돌려야 Gradle 캐시가 PR 끼리 공유된다.
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      services:
+        description: 돌릴 서비스 폴더 (공백 구분). 비우면 전부 돌린다
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Select services
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      kotlin: ${{ steps.select.outputs.kotlin }}
+      node: ${{ steps.select.outputs.node }}
+      form: ${{ steps.select.outputs.form }}
+      monitoring: ${{ steps.select.outputs.monitoring }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SERVICES: ${{ inputs.services }}
+        run: |
+          config=.github/ci-services.json
+          all=$(jq -r '[.kotlin[].folder] + .node + ["form", "monitoring"] | join(" ")' "$config")
+
+          case "$EVENT" in
+            workflow_dispatch) selected=${SERVICES:-$all} ;;
+            pull_request) base=HEAD^1 ;; # PR 은 머지 커밋을 checkout 하므로 첫 부모가 base 다
+            *) base=$BEFORE ;;
+          esac
+
+          if [ "$EVENT" != workflow_dispatch ]; then
+            if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              selected=$all # 새 브랜치나 강제 갱신처럼 비교 기준이 없으면 전부 돌린다
+            else
+              changed=$(git diff --name-only "$base" HEAD)
+              # CI 자체가 바뀌면 전부 돌린다
+              if grep -qE '^\.github/(ci-services\.json|workflows/(ci|_[a-z-]+-ci)\.yml)$' <<< "$changed"; then
+                selected=$all
+              else
+                # 문서만 바뀐 폴더는 고르지 않는다
+                selected=$(grep -v '\.md$' <<< "$changed" | grep / | cut -d/ -f1 | sort -u | tr '\n' ' ' || true)
+              fi
+            fi
+          fi
+
+          echo "selected: $selected"
+          has() { [[ " $selected " == *" $1 "* ]] && echo true || echo false; }
+          {
+            echo "kotlin=$(jq -c --arg s " $selected " '{include: [.kotlin[] | select(.folder as $f | $s | contains(" " + $f + " "))]}' "$config")"
+            echo "node=$(jq -c --arg s " $selected " '[.node[] | select(. as $f | $s | contains(" " + $f + " "))]' "$config")"
+            echo "form=$(has form)"
+            echo "monitoring=$(has monitoring)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  kotlin:
+    name: ${{ matrix.folder }}
+    needs: changes
+    if: needs.changes.outputs.kotlin != '{"include":[]}'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.kotlin) }}
+    uses: ./.github/workflows/_kotlin-ci.yml
+    with:
+      folder: ${{ matrix.folder }}
+      env-file: ${{ matrix.env-file || false }}
+      compose: ${{ matrix.compose || false }}
+      spring-profile: ${{ matrix.spring-profile || '' }}
+      shards: ${{ matrix.shards || '[""]' }}
+
+  node:
+    name: ${{ matrix.folder }}
+    needs: changes
+    if: needs.changes.outputs.node != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: ${{ fromJSON(needs.changes.outputs.node) }}
+    uses: ./.github/workflows/_node-ci.yml
+    with:
+      folder: ${{ matrix.folder }}
+
+  # form 은 PR 의 변경 범위를 보고 테스트를 골라 돌리므로 PR 에서만 돈다.
+  form:
+    needs: changes
+    if: needs.changes.outputs.form == 'true' && github.event_name == 'pull_request'
+    uses: ./.github/workflows/_form-ci.yml
+    secrets: inherit
+
+  monitoring:
+    needs: changes
+    if: needs.changes.outputs.monitoring == 'true'
+    uses: ./.github/workflows/_monitoring-ci.yml
+
+  ci-ok:
+    needs: [changes, kotlin, node, form, monitoring]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 앞선 검사 결과를 모은다
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key)\t\(.value.result)"' <<< "$RESULTS"
+          if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<< "$RESULTS" > /dev/null; then
+            echo "::error::실패하거나 취소된 검사가 있습니다"
+            exit 1
+          fi
