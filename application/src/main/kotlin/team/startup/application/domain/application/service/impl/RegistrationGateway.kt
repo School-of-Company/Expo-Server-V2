@@ -264,8 +264,7 @@ class RegistrationGateway(
         return codes.map { it.stringValue() }.toSet()
     }
 
-    private fun invalidParticipantTypes(): Nothing =
-        throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "참가자 유형 응답이 올바르지 않습니다.")
+    private fun invalidParticipantTypes(): Nothing = throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "참가자 유형 응답이 올바르지 않습니다.")
 
     fun participantOccupations(
         expoId: String,
