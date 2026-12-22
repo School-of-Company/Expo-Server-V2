@@ -250,6 +250,19 @@ class RegistrationGateway(
         return nodes
     }
 
+    /** 박람회의 참가자 유형 값(User `ParticipantTypeResDto.code`). 유형을 바꾼 적 없는 박람회는 User가 기본 유형 9개를 준다(#87). */
+    fun participantTypes(expoId: String): Set<String> {
+        val types =
+            decode(
+                call(Downstream.USER, userUrl, "/internal/participant-types/$expoId", token = userInternalToken).body(),
+                JsonNode::class.java,
+            )
+        if (!types.isArray || types.size() == 0 || types.any { !it.path("code").isString }) {
+            throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "참가자 유형 응답이 올바르지 않습니다.")
+        }
+        return types.map { it.path("code").stringValue() }.toSet()
+    }
+
     fun participantOccupations(
         expoId: String,
         participantIds: Set<Long>,

@@ -949,6 +949,10 @@ class PreregisterCompanionHttpTests {
                                 saveParticipants(json.readTree(requestBody))
                             }
 
+                            path.startsWith(ParticipantTypeFixtures.PATH) -> {
+                                200 to ParticipantTypeFixtures.json()
+                            }
+
                             path.contains("/preregister-sessions/") -> {
                                 200 to definition(path.substringAfterLast('/').toLong())
                             }

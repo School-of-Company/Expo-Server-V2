@@ -26,7 +26,6 @@ class RegistrationWorkflow(
     private val reservations: PreregisterReservationRepository,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    private val occupations = CompanionAnswers.occupations
     private val regions = CompanionAnswers.regions
 
     fun register(
@@ -154,7 +153,7 @@ class RegistrationWorkflow(
 
         fun choice(
             field: RegistrationField?,
-            allowed: Set<String>,
+            allowed: (String) -> Boolean,
         ): String? {
             if (field == null) return null
             val value = answers.get(field.title)
@@ -162,19 +161,20 @@ class RegistrationWorkflow(
                 if (field.requiredStatus) badRequest("${field.title} 답변이 필요합니다.", "ANSWER_REQUIRED")
                 return null
             }
-            if (!value.isString || value.stringValue() !in allowed) badRequest("${field.title} 답변이 올바르지 않습니다.", "ANSWER_INVALID")
+            if (!value.isString || !allowed(value.stringValue())) badRequest("${field.title} 답변이 올바르지 않습니다.", "ANSWER_INVALID")
             return value.stringValue()
         }
-        val occupation = choice(form?.dynamicForm?.firstOrNull { it.dynamicFormType == "OCCUPATION" }, occupations)
+        val occupationField = form?.dynamicForm?.firstOrNull { it.dynamicFormType == "OCCUPATION" }
+        val occupation = choice(occupationField) { it.length <= CompanionAnswers.MAX_OCCUPATION_LENGTH }
         val school = answer("SCHOOL")
-        val region = choice(form?.dynamicForm?.firstOrNull { it.formType == "REGION" }, regions)
+        val region = choice(form?.dynamicForm?.firstOrNull { it.formType == "REGION" }) { it in regions }
         if (school != null && school.length > 100) badRequest("학교는 100자 이하여야 합니다.")
         if (occupation in setOf("TEACHER", "PRE_SERVICE_TEACHER") && school == null) {
             badRequest("직업에 해당하는 학교를 입력해야 합니다.")
         }
         var companionCount = 0
         val companionKeys = mutableSetOf<List<String?>>()
-        val companionOccupations = mutableListOf<String?>()
+        val companionOccupations = mutableListOf<String>()
         form?.dynamicForm?.filter { it.formType == "COMPANION" }?.forEach { field ->
             val companions = answers.get(field.title) ?: return@forEach
             val maxCount = CompanionAnswers.limit(field)
@@ -189,6 +189,14 @@ class RegistrationWorkflow(
             }
         }
         if (companionCount > 0) expo.requireFeatures(ExpoFeature.COMPANION_REGISTRATION)
+        // #87: 운영자가 박람회마다 참가자 유형을 더하거나 빼므로 직업은 User의 목록으로 확인한다. 좌석을 잡거나 User에 저장하기 전에 거절한다.
+        if (occupation != null || companionOccupations.isNotEmpty()) {
+            val participantTypes = gateway.participantTypes(expoId)
+            if (occupationField != null && occupation != null && occupation !in participantTypes) {
+                badRequest("${occupationField.title} 답변이 올바르지 않습니다.", "ANSWER_INVALID")
+            }
+            CompanionAnswers.requireParticipantTypes(companionOccupations, participantTypes)
+        }
         if (sessionRegistration) {
             PreregisterSeatCategory.requireOpen(form?.occupationOpenAt, Instant.now(), listOf(occupation) + companionOccupations)
         }

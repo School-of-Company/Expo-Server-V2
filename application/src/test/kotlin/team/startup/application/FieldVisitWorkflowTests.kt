@@ -76,6 +76,21 @@ class FieldVisitWorkflowTests {
     }
 
     @Test
+    fun `신규 참가자 직업은 박람회의 참가자 유형 목록으로 저장 전에 판정한다`() {
+        val request = RegisterFieldVisitRequest(emptyList(), listOf(NewFieldParticipant("new", "신규", "바이어", null, "GWANGJU")), true)
+        prepare(request)
+        val rejected = assertThrows<ResponseStatusException> { workflow.execute(FieldVisitCommand(expoId, "session", "key", request)) }
+        assertEquals(400, rejected.statusCode.value())
+        verify(requests, never()).reserve(expoId, "key", ownerHash, phone, today, request, 1, (1L..5L).toList())
+        // 운영자가 "바이어"를 더한 뒤에는 같은 요청을 받는다.
+        `when`(gateway.participantTypes(expoId.toString())).thenReturn(ParticipantTypeFixtures.codes + "바이어")
+        `when`(gateway.resolveFieldParticipants(expoId, phone, "key", request)).thenReturn(listOf(FieldParticipantResolution(6, "new")))
+        `when`(visits.activate(expoId, 6, today, UUID.nameUUIDFromBytes("$expoId:key".toByteArray()))).thenReturn(visit(6, true))
+        val result = workflow.execute(FieldVisitCommand(expoId, "session", "key", request))
+        assertEquals(listOf("REGISTERED_FIELD"), result.participants.map { it.outcome })
+    }
+
+    @Test
     fun `5명 기존 참가자 날짜 추가는 신규 생성없이 처리하고 소유하지 않은 ID는 거절한다`() {
         val request = RegisterFieldVisitRequest((1L..5L).toList(), emptyList(), true)
         prepare(request)
@@ -185,6 +200,7 @@ class FieldVisitWorkflowTests {
             ),
         )
         `when`(gateway.expoPeriod(expoId.toString())).thenReturn(ExpoPeriod(today.toString(), today.toString()))
+        `when`(gateway.participantTypes(expoId.toString())).thenReturn(ParticipantTypeFixtures.codes)
         doAnswer { it.getArgument<() -> FieldVisitReceipt>(2).invoke() }.`when`(requests).withLock(
             org.mockito.ArgumentMatchers.eq(expoId) ?: expoId,
             org.mockito.ArgumentMatchers.eq(ownerHash) ?: ownerHash,
