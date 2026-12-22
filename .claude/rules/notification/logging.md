@@ -36,4 +36,4 @@ The Expo log standard, shared by every service (Spring and Nest) so the shared L
   is optional. `TRACING_SAMPLING_PROBABILITY` (default `1.0`) sets a parent-based ratio sampler. The logged `traceId` must equal
   the exported trace id. `/metrics` and `/health` make no spans. Server setup: `monitoring/tempo/README.md`.
 - Kafka publish count: wrap each produce in `MetricsProvider.countPublish(topic, fn)` so `kafka_events_published_total`
-  records `topic` and `result` (`success` or `failure`). Add no `service` label; the Eureka scrape adds it.
+  records `topic` and `result` (`success` or `failure`). Add no `service` label; the Eureka scrape adds it. DLQ produces are counted too.
