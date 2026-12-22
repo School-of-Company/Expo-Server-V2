@@ -39,7 +39,7 @@ export function dropQueryString(span: Span): void {
   const { attributes } = span as unknown as ReadableSpan;
   const fullUrl = attributes['url.full'];
   if (typeof fullUrl === 'string') {
-    span.setAttribute('url.full', fullUrl.split('?')[0]);
+    span.setAttribute('url.full', fullUrl.split('?', 1)[0]);
   }
 
   if (attributes['url.query'] !== undefined) {
@@ -65,11 +65,21 @@ export function startTracing(
   const log = new Logger('OpenTelemetry');
   diag.setLogger(
     {
-      error: (message, ...args) => log.error(message, ...args),
-      warn: (message, ...args) => log.warn(message, ...args),
-      info: (message, ...args) => log.log(message, ...args),
-      debug: (message, ...args) => log.debug(message, ...args),
-      verbose: (message, ...args) => log.verbose(message, ...args),
+      error(message, ...args) {
+        log.error(message, ...args);
+      },
+      warn(message, ...args) {
+        log.warn(message, ...args);
+      },
+      info(message, ...args) {
+        log.log(message, ...args);
+      },
+      debug(message, ...args) {
+        log.debug(message, ...args);
+      },
+      verbose(message, ...args) {
+        log.verbose(message, ...args);
+      },
     },
     DiagLogLevel.WARN,
   );
