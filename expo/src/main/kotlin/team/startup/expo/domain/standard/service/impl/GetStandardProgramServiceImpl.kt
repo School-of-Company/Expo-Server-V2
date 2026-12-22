@@ -2,6 +2,7 @@ package team.startup.expo.domain.standard.service.impl
 
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import team.startup.expo.domain.expo.service.ProgramPolicySupport
 import team.startup.expo.domain.program.entity.ProgramType
 import team.startup.expo.domain.program.service.ProgramReadSupport
 import team.startup.expo.domain.standard.presentation.dto.response.StandardProgramTitleResponse
@@ -14,6 +15,7 @@ import java.time.ZoneId
 @Service
 class GetStandardProgramServiceImpl(
     private val programReadSupport: ProgramReadSupport,
+    private val programPolicySupport: ProgramPolicySupport,
 ) : GetStandardProgramService {
     @Transactional(readOnly = true)
     override fun execute(
@@ -21,6 +23,8 @@ class GetStandardProgramServiceImpl(
         programId: Long,
     ): StandardProgramTitleResponse {
         val view = programReadSupport.find(expoId, ProgramType.STANDARD, listOf(programId)).single()
+        // 통합 전처럼 없는 프로그램의 404를 진행 중 변경의 409보다 먼저 답한다.
+        programPolicySupport.ensureAvailable(expoId)
         val program = view.program
         return StandardProgramTitleResponse(
             id = program.legacyId,

@@ -31,14 +31,14 @@ class ProgramReadSupport(
         return programRepository.findByExpoIdAndTypeOrderByIdAsc(expoId, type).map { view(it, pending[it.legacyId], enabled) }
     }
 
-    // 다른 서비스의 내부 조회. 진행 중 변경이 있으면 409, 요청한 ID가 하나라도 없으면 404다. 옛 ID 순으로 돌려준다.
+    // 다른 서비스의 내부 조회. 요청한 ID가 하나라도 없으면 404다. 옛 ID 순으로 돌려준다.
+    // 진행 중 변경의 409(ensureAvailable)는 호출자가 통합 전 API마다의 순서대로 확인한다.
     fun find(
         expoId: String,
         type: ProgramType,
         legacyIds: Collection<Long>,
     ): List<ProgramView> {
         expoRepository.findByIdOrNull(expoId) ?: throw ExpectedException(HttpStatus.NOT_FOUND, "박람회를 찾을 수 없습니다.")
-        programPolicySupport.ensureAvailable(expoId)
         val found = programRepository.getAllByLegacyIds(type, legacyIds, expoId)
         val enabled = expoFeatureSupport.enabled(expoId, type.featureKey)
         return found.sortedBy { it.legacyId }.map { view(it, null, enabled) }
