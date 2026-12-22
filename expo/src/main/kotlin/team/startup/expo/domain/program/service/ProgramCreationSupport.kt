@@ -50,14 +50,16 @@ class ProgramCreationSupport(
     }
 
     // 박람회 생성도 이 경로로 프로그램을 만든다. 호출자가 트랜잭션과 박람회 행 락을 잡는다.
+    // 연수 옛 ID 시퀀스는 롤백해도 돌아오지 않으므로 모든 요청을 검증한 뒤에 옛 ID를 받는다.
     fun save(
         expo: Expo,
         type: ProgramType,
         requests: List<ProgramRequest>,
         adminId: Long?,
     ) {
+        val definitions = requests.map { programPolicySupport.create(expo.id, type, it.toInput()) }
         programRepository
-            .saveAllAndFlush(requests.map { toEntity(expo, programPolicySupport.create(expo.id, type, it.toInput())) })
+            .saveAllAndFlush(definitions.map { toEntity(expo, it) })
             .forEach {
                 adminChangeHistoryRepository.record(
                     expo.id,

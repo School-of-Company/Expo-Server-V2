@@ -17,6 +17,8 @@ import team.startup.expo.domain.expo.service.ExpoEventSupport
 import team.startup.expo.domain.expo.service.ProgramPolicySupport
 import team.startup.expo.domain.program.entity.Category
 import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.presentation.dto.request.ProgramInput
+import team.startup.expo.domain.program.presentation.dto.request.ProgramRequest
 import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.domain.program.service.ProgramApplicant
 import team.startup.expo.domain.program.service.ProgramApplicantSupport
@@ -28,6 +30,7 @@ import team.startup.expo.global.attendance.ProgramAttendanceClient
 import team.startup.expo.global.exception.ExpectedException
 import team.startup.expo.support.standardProgram
 import team.startup.expo.support.trainingProgram
+import java.time.LocalDateTime
 import java.util.UUID
 
 class ProgramSupportTests {
@@ -65,6 +68,32 @@ class ProgramSupportTests {
             it.id shouldBe 12
             it.legacyId shouldBe 5
         }
+    }
+
+    @Test
+    fun `여러 프로그램 생성은 모든 요청을 검증한 뒤에 연수 옛 ID를 받아 실패한 요청이 옛 ID를 쓰지 않는다`() {
+        val policies = mock(ProgramPolicySupport::class.java)
+        val valid = input("첫째")
+        val invalid = input("둘째")
+        `when`(policies.create(expo.id, ProgramType.TRAINING, valid)).thenReturn(definition(ProgramType.TRAINING, null))
+        `when`(policies.create(expo.id, ProgramType.TRAINING, invalid)).thenThrow(ExpectedException(HttpStatus.CONFLICT, "충돌"))
+        val creation =
+            ProgramCreationSupport(
+                mock(AdminAccessSupport::class.java),
+                mock(ExpoRepository::class.java),
+                policies,
+                repository,
+                mock(Validator::class.java),
+                mock(AdminChangeHistoryRepository::class.java),
+                mock(ExpoEventSupport::class.java),
+                handlers,
+            )
+
+        assertThrows(ExpectedException::class.java) {
+            creation.save(expo, ProgramType.TRAINING, listOf(valid, invalid).map { request(it) }, 1)
+        }
+
+        training.legacyIdCalls shouldBe 0
     }
 
     @Test
@@ -144,6 +173,14 @@ class ProgramSupportTests {
         1,
     )
 
+    private fun input(title: String) =
+        ProgramInput(null, title, LocalDateTime.parse(START), LocalDateTime.parse(END), Category.CHOICE, null, null, null)
+
+    private fun request(input: ProgramInput) =
+        object : ProgramRequest {
+            override fun toInput() = input
+        }
+
     private class FakeHandler(
         override val type: ProgramType,
         private val nextLegacyId: Long?,
@@ -151,8 +188,9 @@ class ProgramSupportTests {
         override val personMismatchMessage = "$type mismatch"
         var names: List<Pair<Long, String>> = emptyList()
         val requestedIds = mutableListOf<Long>()
+        var legacyIdCalls = 0
 
-        override fun newLegacyId() = nextLegacyId
+        override fun newLegacyId() = nextLegacyId.also { legacyIdCalls++ }
 
         override fun applicants(programId: Long) =
             listOf(ProgramApplicant(9, 42), ProgramApplicant(10, 43)).also { requestedIds += programId }
