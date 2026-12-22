@@ -50,6 +50,7 @@ import team.startup.expo.global.client.StandardUserClient
 import team.startup.expo.support.TestJwt
 import team.startup.expo.support.TypedProgramRepository
 import team.startup.expo.support.feignClient
+import team.startup.expo.support.programByLegacyId
 import team.startup.expo.support.standardProgram
 import team.startup.expo.support.trainingProgram
 import tools.jackson.databind.ObjectMapper
@@ -1812,7 +1813,9 @@ class ExpoApiPostgresHttpTests {
                     }
                     val update = CompletableFuture.supplyAsync { request("/$kind/1", "PATCH", body.replaceFirst("{", """{"id":1,""")) }
                     awaitPatchRowLock() shouldBe true
-                    connection.createStatement().use { it.executeUpdate("DELETE FROM tb_${kind}_program WHERE id=1") shouldBe 1 }
+                    connection.createStatement().use {
+                        it.executeUpdate("DELETE FROM tb_program WHERE ${programByLegacyId(kind, 1)}") shouldBe 1
+                    }
                     connection.commit()
                     update.get(10, TimeUnit.SECONDS).statusCode() shouldBe 404
                     val exists =

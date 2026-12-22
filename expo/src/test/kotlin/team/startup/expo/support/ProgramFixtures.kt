@@ -78,6 +78,15 @@ fun trainingProgram(
     personType = personType,
 )
 
+// 통합 전 "tb_${type}_program WHERE id = ?"를 대신하는 tb_program 조건. type은 "standard" 또는 "training", legacyId는 유형별 옛 ID다.
+fun programByLegacyId(
+    type: String,
+    legacyId: Long,
+): String {
+    val programLegacyId = "COALESCE((SELECT legacy_id FROM tb_training_program_id_map WHERE program_id = tb_program.id), id)"
+    return "program_type = '${type.uppercase()}' AND $programLegacyId = $legacyId"
+}
+
 // 통합 전 유형별 저장소(StandardProgramRepository·TrainingProgramRepository)처럼 쓰는 테스트 도우미. ID는 유형별 옛 ID다.
 class TypedProgramRepository(
     private val programs: ProgramRepository,

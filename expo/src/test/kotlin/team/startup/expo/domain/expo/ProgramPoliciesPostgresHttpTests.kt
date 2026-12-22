@@ -36,6 +36,7 @@ import team.startup.expo.domain.program.entity.ProgramType
 import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.support.TestJwt
 import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.programByLegacyId
 import team.startup.expo.support.standardProgram
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
@@ -680,7 +681,10 @@ class ProgramPoliciesPostgresHttpTests {
             val groupId = list(type)[0].get("groupId").asString()
             invalid.forEach { p ->
                 assertThrows(DataIntegrityViolationException::class.java) {
-                    jdbc.update("UPDATE tb_${type}_program SET policy_json=? WHERE id=1", p.dropLast(1) + ",\"groupId\":\"$groupId\"}")
+                    jdbc.update(
+                        "UPDATE tb_program SET policy_json=? WHERE ${programByLegacyId(type, 1)}",
+                        p.dropLast(1) + ",\"groupId\":\"$groupId\"}",
+                    )
                 }
             }
             request("/$type/1", "PATCH", body(type, policy(capacity = 1, pre = 0, onsite = 1, form = form), 1, 1)).statusCode() shouldBe 204
@@ -787,7 +791,8 @@ class ProgramPoliciesPostgresHttpTests {
             create(type)
             val form = if (type == "standard") STANDARD_FORM else TRAINING_FORM
 
-            fun stored(column: String) = jdbc.queryForObject("SELECT $column FROM tb_${type}_program WHERE id = 1", String::class.java)
+            fun stored(column: String) =
+                jdbc.queryForObject("SELECT $column FROM tb_program WHERE ${programByLegacyId(type, 1)}", String::class.java)
             stored("started_at") shouldBe "2026-10-13T09:00"
             if (type == "training") {
                 val batch =
@@ -802,7 +807,9 @@ class ProgramPoliciesPostgresHttpTests {
             }
 
             // dcbbc76~fe99e31 사이에 저장된 예전 형식 행
-            jdbc.update("UPDATE tb_${type}_program SET started_at = '2026-10-13 09:00', ended_at = '2026-10-13 10:00' WHERE id = 1")
+            jdbc.update(
+                "UPDATE tb_program SET started_at = '2026-10-13 09:00', ended_at = '2026-10-13 10:00' WHERE ${programByLegacyId(type, 1)}",
+            )
             val prepares = calls.count { it.first.contains("/program-changes/") }
             request("/$type/1", "PATCH", body(type, policy(form = form), 1, 1)).statusCode() shouldBe 204
             list(type)[0].get("revision").asLong() shouldBe 1L
