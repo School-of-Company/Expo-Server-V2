@@ -96,4 +96,24 @@ describe('JsonLogger', () => {
     });
     expect(lines[1]).not.toHaveProperty('traceId');
   });
+
+  it('writes the fields of an object message as top-level keys', () => {
+    const { lines, logger } = capture();
+    Logger.overrideLogger(logger);
+
+    new Logger('Proxy').error({
+      message: 'upstream_error',
+      status: 502,
+      client: { remotePort: 51000 },
+    });
+
+    expect(lines[0]).toMatchObject({
+      level: 'ERROR',
+      service: 'expo-test',
+      module: 'Proxy',
+      message: 'upstream_error',
+      status: 502,
+      client: { remotePort: 51000 },
+    });
+  });
 });

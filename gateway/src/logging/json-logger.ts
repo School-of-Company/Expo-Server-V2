@@ -126,6 +126,10 @@ export class JsonLogger implements LoggerService {
       stack ??= message.stack;
     } else if (typeof message === 'string') {
       text = message;
+    } else if (isLogEntry(message)) {
+      const { message: entryText, ...entryFields } = message;
+      text = entryText;
+      Object.assign(fields, entryFields, { module });
     } else {
       text = safeStringify(message);
     }
@@ -137,6 +141,17 @@ export class JsonLogger implements LoggerService {
     }
     this.pino[level](fields, text);
   }
+}
+
+/** `logger.error({ message: 'event', ...fields })`: fields become top-level keys. */
+function isLogEntry(
+  value: unknown,
+): value is { message: string } & Record<string, unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { message?: unknown }).message === 'string'
+  );
 }
 
 function safeStringify(value: unknown): string {

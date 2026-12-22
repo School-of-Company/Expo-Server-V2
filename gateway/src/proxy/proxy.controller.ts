@@ -2,6 +2,7 @@ import {
   All,
   Controller,
   Inject,
+  Logger,
   Next,
   OnModuleDestroy,
   Req,
@@ -14,6 +15,7 @@ import { GatewayConfigService } from '../config/gateway-config.service';
 import { stripUpstreamCorsHeaders } from '../cors/cors.policy';
 import { isDocsPath } from '../docs/docs.paths';
 import { MetricsService } from '../metrics/metrics.service';
+import { currentTrace } from '../tracing/trace-context';
 import { INTERNAL_TOKEN_HEADER, isBlockedPath } from './blocked-paths';
 import { BFF_TOKEN_HEADER } from './client-ip';
 import { connectFailureReason } from './connect-failure';
@@ -23,12 +25,14 @@ import { RouteResolverService } from './route-resolver.service';
 import { LoadBalancerService } from './load-balancer.service';
 import { EurekaLookupError, NoHealthyInstanceError } from './proxy.errors';
 import { createUpstreamAgent } from './upstream-agent';
+import {
+  logUpstreamFailure,
+  socketAddresses,
+  type UpstreamFailureContext,
+} from './upstream-failure-log';
 import { UPSTREAM_TIMEOUT_MS } from './upstream-timeout';
 
-interface ProxyContext {
-  target: string;
-  app: string;
-  startedAt: bigint;
+interface ProxyContext extends UpstreamFailureContext {
   timedOut?: boolean;
   // Per attempt: reset when the request is retried on another instance.
   connected: boolean;
@@ -52,6 +56,8 @@ function hasNoBody(req: Request): boolean {
 
 @Controller()
 export class ProxyController implements OnModuleDestroy {
+  private readonly logger = new Logger(ProxyController.name);
+
   // One long-lived proxy: http-proxy-middleware registers a `close` listener
   // on the HTTP server per instance, so creating one per request leaks
   // listeners and memory. Per-request state is handed over via this map.
@@ -78,12 +84,19 @@ export class ProxyController implements OnModuleDestroy {
         // upload is not an upstream timeout (Node's requestTimeout covers it).
         const armTimeout = () =>
           proxyReq.setTimeout(this.upstreamTimeoutMs, () => {
+            const context = this.contexts.get(req);
             if (res.headersSent) {
+              if (context) {
+                logUpstreamFailure(this.logger, req as Request, context, {
+                  message: 'upstream_stalled',
+                  status: res.statusCode,
+                  error: new Error('idle timeout'),
+                });
+              }
               // Too late for a 504, and pipe() would never end `res`.
               res.destroy();
               return;
             }
-            const context = this.contexts.get(req);
             if (context) context.timedOut = true;
             proxyReq.destroy();
           });
@@ -125,7 +138,12 @@ export class ProxyController implements OnModuleDestroy {
             hasNoBody(req as Request)
           ) {
             context.retried = true;
-            void this.retryElsewhere(req as Request, res as Response, context);
+            void this.retryElsewhere(
+              req as Request,
+              res as Response,
+              context,
+              err,
+            );
             return;
           }
         }
@@ -135,6 +153,16 @@ export class ProxyController implements OnModuleDestroy {
         // crashed process and a vanished host alike. 503 stays reserved for
         // "Eureka has no instance".
         const timedOut = context?.timedOut === true;
+        if (context && 'headersSent' in res) {
+          const status = timedOut ? 504 : 502;
+          logUpstreamFailure(this.logger, req as Request, context, {
+            message: timedOut ? 'upstream_timeout' : 'upstream_error',
+            status: res.headersSent ? res.statusCode : status,
+            // Our own abort surfaces as ECONNRESET, which would read as a
+            // reset by the upstream.
+            error: timedOut ? new Error('idle timeout') : err,
+          });
+        }
         if ('writeHead' in res && !res.headersSent) {
           res.writeHead(timedOut ? 504 : 502, {
             'Content-Type': 'application/json',
@@ -222,6 +250,9 @@ export class ProxyController implements OnModuleDestroy {
       connected: false,
       connectTimedOut: false,
       retried: false,
+      client: socketAddresses(req.socket),
+      upstream: {},
+      trace: currentTrace(),
       next,
     });
     await this.proxy(req, res, next);
@@ -242,16 +273,20 @@ export class ProxyController implements OnModuleDestroy {
     if (!socket || !context) return;
     if (!socket.connecting) {
       context.connected = true;
+      context.upstream = socketAddresses(socket);
       return;
     }
     const timer = setTimeout(() => {
       context.connectTimedOut = true;
+      // The local port is already bound, so the unanswered SYN can be found.
+      context.upstream = socketAddresses(socket);
       proxyReq.destroy(new Error('upstream connect timeout'));
     }, this.connectTimeoutMs);
     const clear = () => clearTimeout(timer);
     socket.once('connect', () => {
       clear();
       context.connected = true;
+      context.upstream = socketAddresses(socket);
     });
     socket.once('close', clear);
   }
@@ -260,6 +295,7 @@ export class ProxyController implements OnModuleDestroy {
     req: Request,
     res: Response,
     context: ProxyContext,
+    err: Error,
   ): Promise<void> {
     let target: string | undefined;
     try {
@@ -272,6 +308,11 @@ export class ProxyController implements OnModuleDestroy {
     }
     if (req.socket.destroyed || res.headersSent) return;
     if (!target) {
+      logUpstreamFailure(this.logger, req, context, {
+        message: 'upstream_error',
+        status: 502,
+        error: err,
+      });
       res.status(502).json({ message: 'Bad Gateway' });
       return;
     }
@@ -279,6 +320,7 @@ export class ProxyController implements OnModuleDestroy {
     context.target = target;
     context.connected = false;
     context.connectTimedOut = false;
+    context.upstream = {};
     await this.proxy(req, res, context.next);
   }
 }
