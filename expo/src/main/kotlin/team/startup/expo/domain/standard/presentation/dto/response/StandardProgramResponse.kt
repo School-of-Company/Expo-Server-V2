@@ -3,7 +3,9 @@ package team.startup.expo.domain.standard.presentation.dto.response
 import io.swagger.v3.oas.annotations.media.Schema
 import team.startup.expo.domain.expo.entity.ProgramPersonType
 import team.startup.expo.domain.expo.presentation.dto.request.ProgramPolicyRequest
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.service.ProgramApplicantView
+import team.startup.expo.domain.program.service.ProgramView
 import java.time.Instant
 import java.util.UUID
 
@@ -38,7 +40,26 @@ data class StandardProgramResponse(
         nullable = true,
     )
     val featureEnabled: Boolean? = null,
-)
+) {
+    companion object {
+        fun from(view: ProgramView): StandardProgramResponse {
+            val program = view.program
+            return StandardProgramResponse(
+                id = program.legacyId,
+                title = program.title,
+                place = program.place,
+                expoId = program.expo?.id,
+                groupId = program.groupId,
+                policy = view.policy,
+                revision = program.revision,
+                pendingRevision = view.pendingRevision,
+                startedAt = program.startedAt,
+                endedAt = program.endedAt,
+                featureEnabled = view.featureEnabled,
+            )
+        }
+    }
+}
 
 data class StandardProgramParticipantResponse(
     @field:Schema(description = "식별자", example = "1")
@@ -53,7 +74,19 @@ data class StandardProgramParticipantResponse(
     val entryTime: String?,
     @field:Schema(description = "퇴장 시각 HH:mm", example = "11:00")
     val leaveTime: String?,
-)
+) {
+    companion object {
+        fun from(view: ProgramApplicantView): StandardProgramParticipantResponse =
+            StandardProgramParticipantResponse(
+                id = view.applicationId,
+                name = view.name,
+                programName = view.programName,
+                status = view.attendance != null,
+                entryTime = view.attendance?.entryTime,
+                leaveTime = view.attendance?.leaveTime,
+            )
+    }
+}
 
 data class StandardProgramTitleResponse(
     @field:Schema(description = "식별자", example = "1")

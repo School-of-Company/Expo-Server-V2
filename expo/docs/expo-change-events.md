@@ -52,6 +52,7 @@
   "standardPrograms": [
     {
       "id": 1,
+      "programId": 1,
       "title": "일반 프로그램",
       "startedAt": "2030-01-01T09:00",
       "endedAt": "2030-01-01T10:00",
@@ -69,6 +70,7 @@
   "trainingPrograms": [
     {
       "id": 5,
+      "programId": 108,
       "title": "연수 프로그램",
       "startedAt": "2030-01-01T10:00",
       "endedAt": "2030-01-01T11:00",
@@ -111,6 +113,8 @@
 | `occurredAt`                   | 아웃박스에 쌓인 시각(UTC). 순서 판단에는 `version`을 쓴다.                                                                              |
 | `deleted`                      | `true`면 tombstone. 아래 참고.                                                                                                          |
 | `expo.deleting`                | 박람회 삭제가 시작돼 다른 서비스 정리를 기다리는 중. 삭제가 끝나면 tombstone이 이어진다. Expo는 이 상태에서 신청·수정을 409로 거절한다. |
+| 프로그램 `id`                  | 유형별 옛 ID. 일반 프로그램은 `tb_program` ID와 같고, 연수는 통합 전 `tb_training_program` ID다(매핑 표 `tb_training_program_id_map`). 기존 `/standard`·`/training`·`/internal/expo/**` API와 Application·Attendance 계약이 쓰는 ID다. |
+| 프로그램 `programId`           | 일반 프로그램과 연수를 합친 `tb_program` ID(#31). 일반 프로그램은 `id`와 같다. 연수 ID를 옮길 서비스가 옛 ID와 새 ID를 맞추는 데 쓴다. 필드가 없는 예전 메시지는 일반이면 `id`, 연수면 알 수 없음으로 읽는다. V48 배포 전 박람회는 다음 변경 전까지 이 필드가 없는 메시지만 있으므로, 받는 쪽이 이 필드로 ID를 옮기기 전에 republish를 한 번 호출한다. |
 | 프로그램 `startedAt`/`endedAt` | KST 지역 일시 `yyyy-MM-ddTHH:mm`. 예전 `yyyy-MM-dd HH:mm` 저장값도 이 형식으로 맞춘다.                                                  |
 | 프로그램 `policy`              | 저장된 모집 정책 JSON 그대로(`ProgramPolicyRequest`와 같은 모양). 없으면 `null`.                                                        |
 | 회차 일시                      | UTC ISO 8601 (`/internal/expo/{id}/preregister-sessions`와 같다).                                                                       |

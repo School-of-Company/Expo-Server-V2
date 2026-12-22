@@ -102,9 +102,7 @@ interface ProgramFormChangeRepository : JpaRepository<ProgramFormChange, Program
     companion object {
         private const val POLICIES =
             """WITH policies AS (
-                SELECT policy_json::jsonb AS policy FROM tb_standard_program WHERE policy_json IS NOT NULL
-                UNION ALL
-                SELECT policy_json::jsonb FROM tb_training_program WHERE policy_json IS NOT NULL
+                SELECT policy_json::jsonb AS policy FROM tb_program WHERE policy_json IS NOT NULL
                 UNION ALL
                 SELECT mutation->'definition'->'policy'
                 FROM tb_program_change, jsonb_array_elements(payload_json::jsonb->'mutations') mutation

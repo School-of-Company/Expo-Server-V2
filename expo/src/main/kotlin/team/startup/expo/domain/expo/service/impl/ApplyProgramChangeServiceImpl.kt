@@ -8,7 +8,6 @@ import team.startup.expo.domain.expo.presentation.dto.request.AdminChangeTargetT
 import team.startup.expo.domain.expo.presentation.dto.request.AdminChangeType
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramChangePayload
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramDefinition
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
 import team.startup.expo.domain.expo.repository.AdminChangeHistoryRepository
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.repository.ProgramChangeRepository
@@ -18,12 +17,9 @@ import team.startup.expo.domain.expo.service.ProgramPolicyClient
 import team.startup.expo.domain.expo.service.ProgramPolicySupport
 import team.startup.expo.domain.image.service.AttachExpoImageService
 import team.startup.expo.domain.image.service.ImageAttachmentSupport
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.standard.service.StandardDependenciesClient
-import team.startup.expo.domain.training.entity.TrainingProgram
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
-import team.startup.expo.domain.training.service.TrainingDependenciesClient
+import team.startup.expo.domain.program.repository.ProgramRepository
+import team.startup.expo.domain.program.service.ProgramCreationSupport
+import team.startup.expo.domain.program.service.ProgramTypeHandlers
 import team.startup.expo.global.attendance.ProgramAttendanceClient
 import team.startup.expo.global.exception.ExpectedException
 import java.util.UUID
@@ -32,10 +28,9 @@ import java.util.UUID
 class ApplyProgramChangeServiceImpl(
     private val expos: ExpoRepository,
     private val changes: ProgramChangeRepository,
-    private val standards: StandardProgramRepository,
-    private val trainings: TrainingProgramRepository,
-    private val standardDependencies: StandardDependenciesClient,
-    private val trainingDependencies: TrainingDependenciesClient,
+    private val programs: ProgramRepository,
+    private val creation: ProgramCreationSupport,
+    private val handlers: ProgramTypeHandlers,
     private val attendances: ProgramAttendanceClient,
     private val support: ProgramPolicySupport,
     private val client: ProgramPolicyClient,
@@ -60,12 +55,7 @@ class ApplyProgramChangeServiceImpl(
         if (!change.applied) applyLocally(expoId, changeId, payload, deleted)
         if (deleted.isEmpty()) return
         // 원격 삭제는 되돌릴 수 없으므로 로컬 삭제 커밋 뒤에 실행하고, 실패하면 변경을 남겨 재시도한다.
-        deleted.forEach { previous ->
-            when (previous.programType) {
-                ProgramType.STANDARD -> standardDependencies.deleteApplications(requireNotNull(previous.id))
-                ProgramType.TRAINING -> trainingDependencies.deleteApplications(requireNotNull(previous.id))
-            }
-        }
+        deleted.forEach { handlers.of(it.programType).deleteApplications(requireNotNull(it.id)) }
         transactions.executeWithoutResult {
             expos.findLockedById(expoId) ?: return@executeWithoutResult
             changes.findByIdOrNull(expoId)?.takeIf { it.changeId == changeId }?.let {
@@ -101,11 +91,7 @@ class ApplyProgramChangeServiceImpl(
                     changes.findByIdOrNull(expoId)?.takeIf { it.changeId == changeId && !it.applied } ?: return@executeWithoutResult
                 payload.mutations.mapNotNull { it.definition }.forEach { support.validateForApply(it, forms) }
                 payload.mutations.mapNotNull { it.previous }.forEach { previous ->
-                    val actual =
-                        when (previous.programType) {
-                            ProgramType.STANDARD -> standards.findByIdOrNull(requireNotNull(previous.id))?.let(support::definition)
-                            ProgramType.TRAINING -> trainings.findByIdOrNull(requireNotNull(previous.id))?.let(support::definition)
-                        }
+                    val actual = programs.findByLegacyId(previous.programType, requireNotNull(previous.id))?.let(support::definition)
                     if (actual != previous) conflict()
                 }
                 payload.expoUpdate?.let { request ->
@@ -126,64 +112,18 @@ class ApplyProgramChangeServiceImpl(
                 }
                 val updatedExpo = expos.getReferenceById(expoId)
                 payload.mutations.mapNotNull { it.definition }.forEach { definition ->
-                    val savedId =
-                        when (definition.programType) {
-                            ProgramType.STANDARD -> {
-                                val saved =
-                                    standards.save(
-                                        StandardProgram(
-                                            id = definition.id,
-                                            title = definition.title,
-                                            startedAt = definition.startedAt,
-                                            endedAt = definition.endedAt,
-                                            expo = updatedExpo,
-                                            groupId = definition.groupId,
-                                            policyJson = support.json(definition.policy),
-                                            place = definition.place,
-                                            revision = definition.revision,
-                                            categoryId = definition.categoryId,
-                                            entryTimeCheck = definition.entryTimeCheck,
-                                            recordsLeave = definition.recordsLeave,
-                                            personType = definition.personType,
-                                        ),
-                                    )
-                                requireNotNull(saved.id)
-                            }
-
-                            ProgramType.TRAINING -> {
-                                val saved =
-                                    trainings.save(
-                                        TrainingProgram(
-                                            id = definition.id,
-                                            title = definition.title,
-                                            startedAt = definition.startedAt,
-                                            endedAt = definition.endedAt,
-                                            category = requireNotNull(definition.category),
-                                            expo = updatedExpo,
-                                            groupId = definition.groupId,
-                                            policyJson = support.json(definition.policy),
-                                            place = definition.place,
-                                            revision = definition.revision,
-                                            categoryId = definition.categoryId,
-                                            entryTimeCheck = definition.entryTimeCheck,
-                                            recordsLeave = definition.recordsLeave,
-                                            personType = definition.personType,
-                                        ),
-                                    )
-                                requireNotNull(saved.id)
-                            }
-                        }
+                    val existing = definition.id?.let { programs.findByLegacyId(definition.programType, it) }
+                    val saved = programs.save(creation.toEntity(updatedExpo, definition, existing))
                     history.record(
                         expoId,
                         if (definition.id == null) AdminChangeType.PROGRAM_CREATE else AdminChangeType.PROGRAM_UPDATE,
                         AdminChangeTargetType.valueOf(definition.programType.name),
-                        savedId,
+                        saved.legacyId,
                         definition.title,
                         current.adminId,
                     )
                 }
-                standards.flush()
-                trainings.flush()
+                programs.flush()
                 deleted.forEach { previous ->
                     history.record(
                         expoId,
@@ -193,10 +133,7 @@ class ApplyProgramChangeServiceImpl(
                         previous.title,
                         current.adminId,
                     )
-                    when (previous.programType) {
-                        ProgramType.STANDARD -> standards.deleteById(requireNotNull(previous.id))
-                        ProgramType.TRAINING -> trainings.deleteById(requireNotNull(previous.id))
-                    }
+                    programs.findByLegacyId(previous.programType, requireNotNull(previous.id))?.let(programs::delete)
                 }
                 if (deleted.isEmpty()) changes.delete(current) else changes.save(current.apply { applied = true })
                 events.changed(expoId)

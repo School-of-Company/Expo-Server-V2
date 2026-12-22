@@ -17,8 +17,10 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.repository.ExpoRepository
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
 import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
@@ -39,7 +41,9 @@ class TrainingProgramHttpContractTests {
     private lateinit var expoRepository: ExpoRepository
 
     @Autowired
-    private lateinit var trainingProgramRepository: TrainingProgramRepository
+    private lateinit var programRepository: ProgramRepository
+
+    private val trainingProgramRepository by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
 
     @Autowired
     private lateinit var jdbcTemplate: JdbcTemplate
@@ -51,7 +55,9 @@ class TrainingProgramHttpContractTests {
 
     @BeforeEach
     fun setup() {
-        jdbcTemplate.execute("TRUNCATE TABLE tb_expo_image, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE")
+        jdbcTemplate.execute(
+            "TRUNCATE TABLE tb_expo_image, tb_training_program_id_map, tb_program, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE",
+        )
         expoRepository.saveAndFlush(
             Expo(
                 id = "training-test-expo",

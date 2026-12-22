@@ -3,9 +3,9 @@ package team.startup.expo.domain.training.presentation.dto.response
 import io.swagger.v3.oas.annotations.media.Schema
 import team.startup.expo.domain.expo.entity.ProgramPersonType
 import team.startup.expo.domain.expo.presentation.dto.request.ProgramPolicyRequest
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.service.ProgramView
 import java.util.UUID
 
 data class TrainingProgramResponse(
@@ -51,30 +51,26 @@ data class TrainingProgramResponse(
     val personType: ProgramPersonType,
 ) {
     companion object {
-        fun from(
-            program: TrainingProgram,
-            expoId: String,
-            policy: ProgramPolicyRequest?,
-            pendingRevision: Long? = null,
-            featureEnabled: Boolean? = null,
-        ): TrainingProgramResponse =
-            TrainingProgramResponse(
-                id = requireNotNull(program.id),
+        fun from(view: ProgramView): TrainingProgramResponse {
+            val program = view.program
+            return TrainingProgramResponse(
+                id = program.legacyId,
                 title = program.title,
                 place = program.place,
-                expoId = expoId,
+                expoId = program.expo?.id,
                 groupId = program.groupId,
-                policy = policy,
+                policy = view.policy,
                 revision = program.revision,
-                pendingRevision = pendingRevision,
+                pendingRevision = view.pendingRevision,
                 startedAt = program.startedAt,
                 endedAt = program.endedAt,
-                category = program.category,
-                featureEnabled = featureEnabled,
+                category = requireNotNull(program.category),
+                featureEnabled = view.featureEnabled,
                 categoryId = program.categoryId,
                 entryTimeCheck = program.entryTimeCheck,
                 recordsLeave = program.recordsLeave,
                 personType = program.personType,
             )
+        }
     }
 }

@@ -4,18 +4,12 @@ import io.swagger.v3.oas.annotations.media.Schema
 import team.startup.expo.domain.expo.entity.ProgramPersonType
 import team.startup.expo.domain.expo.presentation.dto.request.ProgramPolicyRequest
 import team.startup.expo.domain.expo.presentation.dto.request.UpdateExpoRequest
-import team.startup.expo.domain.training.entity.Category
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.Program
+import team.startup.expo.domain.program.entity.ProgramType
 import java.util.UUID
 
-// 카테고리를 고르지 않은 프로그램의 출석 규칙 기본값. V46 이전 출석 동작과 같다.
-enum class ProgramType(
-    val defaultEntryTimeCheck: Boolean,
-    val personType: ProgramPersonType,
-) {
-    STANDARD(true, ProgramPersonType.PARTICIPANT),
-    TRAINING(false, ProgramPersonType.TRAINEE),
-}
-
+// id는 유형별 옛 ID다(일반=tb_program ID, 연수=매핑 표의 옛 ID). 진행 중 변경(tb_program_change)과 Application 계약이 이 ID를 쓴다.
 data class ProgramDefinition(
     @field:Schema(description = "박람회 식별자", example = "sample-expo")
     val expoId: String,
@@ -48,7 +42,31 @@ data class ProgramDefinition(
     val recordsLeave: Boolean = true,
     @field:Schema(description = "출석 식별자 종류 PARTICIPANT 또는 TRAINEE", example = "PARTICIPANT")
     val personType: ProgramPersonType = programType.personType,
-)
+) {
+    companion object {
+        fun of(
+            program: Program,
+            policy: ProgramPolicyRequest?,
+        ): ProgramDefinition =
+            ProgramDefinition(
+                expoId = requireNotNull(program.expo).id,
+                programType = program.type,
+                id = program.legacyId,
+                title = program.title,
+                startedAt = program.startedAt,
+                endedAt = program.endedAt,
+                category = program.category,
+                groupId = program.groupId,
+                policy = policy,
+                revision = program.revision,
+                place = program.place,
+                categoryId = program.categoryId,
+                entryTimeCheck = program.entryTimeCheck,
+                recordsLeave = program.recordsLeave,
+                personType = program.personType,
+            )
+    }
+}
 
 data class ProgramMutation(
     @field:Schema(description = "변경 이전 프로그램 정의")

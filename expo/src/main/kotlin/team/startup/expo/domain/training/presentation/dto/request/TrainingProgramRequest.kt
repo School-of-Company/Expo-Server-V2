@@ -9,7 +9,9 @@ import org.hibernate.validator.constraints.CodePointLength
 import team.startup.expo.domain.expo.presentation.dto.request.NOTICE_PLACE_MAX_LENGTH
 import team.startup.expo.domain.expo.presentation.dto.request.PROGRAM_TITLE_MAX_LENGTH
 import team.startup.expo.domain.expo.presentation.dto.request.ProgramPolicyRequest
-import team.startup.expo.domain.training.entity.Category
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.presentation.dto.request.ProgramInput
+import team.startup.expo.domain.program.presentation.dto.request.ProgramRequest
 import java.time.LocalDateTime
 
 data class AddTrainingProgramRequest(
@@ -42,7 +44,9 @@ data class AddTrainingProgramRequest(
         example = "1",
     )
     val categoryId: Long? = null,
-)
+) : ProgramRequest {
+    override fun toInput() = ProgramInput(null, title, startedAt, endedAt, category, policy, place, categoryId)
+}
 
 data class UpdateTrainingProgramRequest(
     @field:NotNull
@@ -80,4 +84,6 @@ data class UpdateTrainingProgramRequest(
         example = "1",
     )
     val categoryId: Long? = null,
-)
+) : ProgramRequest {
+    override fun toInput() = ProgramInput(id, title, startedAt, endedAt, category, policy, place, categoryId, revision)
+}

@@ -18,10 +18,10 @@ import team.startup.expo.domain.expo.presentation.dto.request.ProgramPolicyReque
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramChangePayload
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramDefinition
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramMutation
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
 import team.startup.expo.domain.expo.service.ExpoDeletionClient
 import team.startup.expo.domain.expo.service.PreregisterSessionChangesClient
 import team.startup.expo.domain.expo.service.ProgramPolicyClient
+import team.startup.expo.domain.program.entity.ProgramType
 import team.startup.expo.domain.standard.service.StandardDependenciesClient
 import team.startup.expo.domain.training.service.TrainingDependenciesClient
 import team.startup.expo.global.attendance.ProgramAttendanceClient

@@ -5,10 +5,9 @@ import team.startup.expo.domain.expo.entity.PreregisterSession
 import team.startup.expo.domain.expo.entity.ProgramPersonType
 import team.startup.expo.domain.expo.presentation.dto.response.ExpoFeatureStateResponse
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramChangePayload
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.Program
+import team.startup.expo.domain.program.entity.ProgramType
 import team.startup.expo.global.common.time.toProgramLocalDateTime
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
@@ -52,8 +51,7 @@ data class ExpoEventSnapshot(
     companion object {
         fun of(
             expo: Expo,
-            standards: List<StandardProgram>,
-            trainings: List<TrainingProgram>,
+            programs: List<Program>,
             sessions: List<PreregisterSession>,
             mapper: ObjectMapper,
             programChange: ProgramChangePayload? = null,
@@ -80,9 +78,11 @@ data class ExpoEventSnapshot(
                     programChangePending = programChange != null,
                     featureRevision = expo.featureRevision,
                 ),
-                standards.sortedBy { it.id }.map {
+                // 통합 전처럼 유형별 배열에 옛 ID(id)를 싣고, 새 tb_program ID는 programId로 더한다(#31).
+                programs.filter { it.type == ProgramType.STANDARD }.sortedBy { it.legacyId }.map {
                     StandardProgramState(
-                        id = requireNotNull(it.id),
+                        id = it.legacyId,
+                        programId = requireNotNull(it.id),
                         title = it.title,
                         startedAt = programTime(it.startedAt),
                         endedAt = programTime(it.endedAt),
@@ -90,25 +90,26 @@ data class ExpoEventSnapshot(
                         policy = it.policyJson?.let(mapper::readTree),
                         place = it.place,
                         revision = it.revision,
-                        pendingRevision = pendingStandards[it.id],
+                        pendingRevision = pendingStandards[it.legacyId],
                         categoryId = it.categoryId,
                         entryTimeCheck = it.entryTimeCheck,
                         recordsLeave = it.recordsLeave,
                         personType = it.personType,
                     )
                 },
-                trainings.sortedBy { it.id }.map {
+                programs.filter { it.type == ProgramType.TRAINING }.sortedBy { it.legacyId }.map {
                     TrainingProgramState(
-                        id = requireNotNull(it.id),
+                        id = it.legacyId,
+                        programId = requireNotNull(it.id),
                         title = it.title,
                         startedAt = programTime(it.startedAt),
                         endedAt = programTime(it.endedAt),
-                        category = it.category,
+                        category = requireNotNull(it.category),
                         groupId = it.groupId,
                         policy = it.policyJson?.let(mapper::readTree),
                         place = it.place,
                         revision = it.revision,
-                        pendingRevision = pendingTrainings[it.id],
+                        pendingRevision = pendingTrainings[it.legacyId],
                         categoryId = it.categoryId,
                         entryTimeCheck = it.entryTimeCheck,
                         recordsLeave = it.recordsLeave,
@@ -161,6 +162,7 @@ data class ExpoState(
 
 data class StandardProgramState(
     val id: Long,
+    val programId: Long,
     val title: String,
     val startedAt: String,
     val endedAt: String,
@@ -177,6 +179,7 @@ data class StandardProgramState(
 
 data class TrainingProgramState(
     val id: Long,
+    val programId: Long,
     val title: String,
     val startedAt: String,
     val endedAt: String,

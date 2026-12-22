@@ -1,4 +1,4 @@
-package team.startup.expo.domain.training.entity
+package team.startup.expo.domain.program.entity
 
 enum class Category {
     ESSENTIAL,

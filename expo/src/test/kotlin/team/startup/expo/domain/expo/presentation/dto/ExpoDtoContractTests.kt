@@ -12,7 +12,7 @@ import team.startup.expo.domain.expo.presentation.dto.request.UpdateExpoRequest
 import team.startup.expo.domain.expo.presentation.dto.response.CreateExpoResponse
 import team.startup.expo.domain.expo.presentation.dto.response.ExpoDetailResponse
 import team.startup.expo.domain.expo.presentation.dto.response.ExpoSummaryResponse
-import team.startup.expo.domain.training.entity.Category
+import team.startup.expo.domain.program.entity.Category
 import team.startup.expo.global.exception.ErrorResponse
 import tools.jackson.databind.DatabindException
 import tools.jackson.databind.ObjectMapper
