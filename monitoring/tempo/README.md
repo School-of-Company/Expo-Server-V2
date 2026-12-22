@@ -17,34 +17,17 @@
 
 ## 적용 전 확인
 
-### 디스크 (샘플링 100%, 30일 보관)
+| 항목 | 확인 방법 | 기준 |
+|---|---|---|
+| 디스크 | `df -h /var/lib/docker` | 하루 요청 수 × 10 span × 1KB × 30일 × 1.2 이상 여유 (하루 10만 건이면 약 36GB) |
+| 메모리 | `free -h` | 1GB 이상 여유 |
+| 네트워크 | `docker network inspect expo-monitoring_monitoring` | Alloy와 Grafana가 이 네트워크에 있음 |
+| Loki 라벨 | Grafana Explore에서 `{level=~".+"}` | 로그가 나옴 |
 
-1. 하루 요청 수를 Prometheus에서 봅니다. Gateway 요청은 `gateway_http_requests_total`로 따로 셉니다.
-
-   ```promql
-   sum(increase(http_server_requests_seconds_count[1d]))
-   ```
-
-2. 요청 한 건은 서버 span 하나와 내부 span 여러 개(다른 서비스 호출, Spring Security 등)를 만듭니다. 처음에는 요청당 span 10개로 잡습니다.
-3. 필요한 디스크 = 하루 요청 수 × 10 × 1KB × 30일 × 1.2. 1KB는 압축 전 span 크기로 잡은 보수적인 값입니다. 1.2는 WAL과 compaction 여유입니다.
-   예: 하루 10만 건 × 10 × 1KB = 하루 1GB, 30일이면 약 36GB.
-4. `df -h /var/lib/docker`로 Docker 볼륨 디스크에 그만큼 여유가 있는지 봅니다. Loki·Prometheus도 같은 디스크를 쓰는지 함께 봅니다.
-5. 적용하고 하루가 지나면 실제 사용량에 30을 곱해 다시 확인합니다. 모자라면 서비스의 `TRACING_SAMPLING_PROBABILITY`를 낮추거나 `block_retention`을 줄입니다.
-
-   ```bash
-   docker system df -v | grep tempo-data
-   ```
-
-### 메모리
-
-- Tempo는 최근 trace를 메모리에 두고, compaction 때 사용량이 잠깐 늘어납니다. `free -h`로 1GB 이상 여유가 있는지 봅니다.
-- 적용 뒤 며칠 동안 사용량을 봅니다: `docker stats $(docker compose -f docker-compose.tempo.yml ps -q tempo)`.
-
-### 네트워크·라벨
-
-- `docker network ls`에 `expo-monitoring_monitoring`이 있는지 봅니다. 이름이 다르면 이 폴더의 `.env`에 `MONITORING_NETWORK`를 둡니다.
-- `docker network inspect expo-monitoring_monitoring`으로 Alloy와 Grafana가 이 네트워크에 있는지 봅니다. Alloy가 컨테이너가 아니면 Tempo의 4317을 다른 호스트 포트(예: `127.0.0.1:14317:4317`)로 publish하고, `alloy-traces.alloy`의 `tempo:4317`을 그 주소로 바꿉니다. Alloy가 4317을 쓰므로 같은 호스트 포트는 쓸 수 없습니다.
-- Grafana Explore에서 Loki에 `{level=~".+"}`를 실행해 로그가 나오는지 봅니다. 데이터소스와 대시보드의 Loki 쿼리는 `level` 스트림 라벨을 씁니다(digest 기본 쿼리 `{level="ERROR"}`와 같은 라벨). 라벨이 다르면 `datasource-tempo.yml`의 `query`와 대시보드 패널 1의 선택자를 바꿉니다.
+- 하루 요청 수는 `sum(increase(http_server_requests_seconds_count[1d]))`로 봅니다. Gateway는 `gateway_http_requests_total`입니다.
+- 적용 하루 뒤 `docker system df -v | grep tempo-data` 값에 30을 곱해 다시 봅니다. 모자라면 `TRACING_SAMPLING_PROBABILITY`나 `block_retention`을 낮춥니다.
+- 네트워크 이름이 다르면 `.env`에 `MONITORING_NETWORK`를 둡니다. Alloy가 컨테이너가 아니면 Tempo 4317을 `127.0.0.1:14317:4317`로 열고 `alloy-traces.alloy`의 `tempo:4317`을 바꿉니다.
+- Loki 라벨이 `level`이 아니면 `datasource-tempo.yml`의 `query`와 대시보드 패널 1의 선택자를 바꿉니다.
 
 ## 적용 순서
 
