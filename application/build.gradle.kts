@@ -93,7 +93,8 @@ tasks.withType<Test> {
         val (index, total) = shard.split("/").map(String::toInt)
         require(index in 1..total) { "Unknown ciTestShard: $shard" }
         inputs.property("ciTestShard", shard)
-        // 컴파일된 클래스 크기를 무게로 보고, 큰 클래스부터 가장 가벼운 shard 에 넣는다. 새 테스트 클래스는 자동으로 들어간다.
+        // 컴파일된 클래스 크기의 제곱을 무게로 보고, 큰 클래스부터 가장 가벼운 shard 에 넣는다. 새 테스트 클래스는 자동으로 들어간다.
+        // 제곱하면 혼자 2분 넘게 걸리는 가장 큰 클래스의 shard 에 다른 클래스가 덜 붙는다.
         // ponytail: 크기는 실행 시간의 어림값이다. 작지만 오래 걸리는 클래스가 있으면 그 shard 가 길어진다.
         val shardByClass by lazy {
             val weights = mutableMapOf<String, Long>()
@@ -104,7 +105,7 @@ tasks.withType<Test> {
             weights.entries.sortedWith(compareBy({ -it.value }, { it.key })).associate { (className, weight) ->
                 // 가장 큰 클래스가 린트도 돌리는 1번 shard 에 가지 않도록 뒤에서부터 채운다.
                 val lightest = (total downTo 1).minBy { loads[it] }
-                loads[lightest] += weight
+                loads[lightest] += weight * weight
                 className to lightest
             }
         }
