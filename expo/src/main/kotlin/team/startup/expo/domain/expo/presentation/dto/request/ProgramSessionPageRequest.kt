@@ -3,7 +3,7 @@ package team.startup.expo.domain.expo.presentation.dto.request
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.Pattern
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
+import team.startup.expo.domain.program.entity.ProgramType
 import java.util.UUID
 
 data class ProgramSessionPageRequest(

@@ -36,9 +36,11 @@ import team.startup.expo.domain.expo.service.PublishExpoEventsService
 import team.startup.expo.domain.expo.service.RecoverExpoEventsService
 import team.startup.expo.domain.image.entity.ExpoImage
 import team.startup.expo.domain.image.repository.ExpoImageRepository
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.standardProgram
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.net.URI
@@ -87,7 +89,9 @@ class ExpoEventPostgresKafkaTests {
     private lateinit var images: ExpoImageRepository
 
     @Autowired
-    private lateinit var standards: StandardProgramRepository
+    private lateinit var programRepository: ProgramRepository
+
+    private val standards by lazy { TypedProgramRepository(programRepository, ProgramType.STANDARD) }
 
     @Autowired
     private lateinit var events: ExpoEventSupport
@@ -221,11 +225,11 @@ class ExpoEventPostgresKafkaTests {
                 """CREATE FUNCTION fail_event_program_update() RETURNS trigger AS ${'$'}t${'$'} BEGIN RAISE EXCEPTION 'forced'; END; ${'$'}t${'$'} LANGUAGE plpgsql""",
             )
             jdbc.execute(
-                "CREATE TRIGGER fail_event_program_update BEFORE UPDATE ON tb_standard_program FOR EACH ROW EXECUTE FUNCTION fail_event_program_update()",
+                "CREATE TRIGGER fail_event_program_update BEFORE UPDATE ON tb_program FOR EACH ROW WHEN (OLD.program_type = 'STANDARD') EXECUTE FUNCTION fail_event_program_update()",
             )
             updateProgram(id).statusCode() shouldBe 500
         } finally {
-            jdbc.execute("DROP TRIGGER IF EXISTS fail_event_program_update ON tb_standard_program")
+            jdbc.execute("DROP TRIGGER IF EXISTS fail_event_program_update ON tb_program")
             jdbc.execute("DROP FUNCTION IF EXISTS fail_event_program_update()")
         }
 
@@ -375,7 +379,7 @@ class ExpoEventPostgresKafkaTests {
         requireNotNull(
             standards
                 .saveAndFlush(
-                    StandardProgram(
+                    standardProgram(
                         title = "일반 프로그램",
                         startedAt = "2030-01-01T09:00",
                         endedAt = "2030-01-01T10:00",

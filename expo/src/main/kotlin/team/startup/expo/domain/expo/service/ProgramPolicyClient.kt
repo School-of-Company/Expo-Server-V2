@@ -7,7 +7,6 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramChangePayload
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramDefinition
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
 import team.startup.expo.global.client.ApplicationClient
 import team.startup.expo.global.client.Downstream
 import team.startup.expo.global.client.DownstreamCircuitBreakers
@@ -88,8 +87,7 @@ class ProgramPolicyClient(
         if (form.id != policy.formId || form.expoId != definition.expoId || form.purpose != PROGRAM_PURPOSE ||
             (
                 form.participantType != null &&
-                    form.participantType !=
-                    if (definition.programType == ProgramType.STANDARD) STANDARD_PARTICIPANT else TRAINEE_PARTICIPANT
+                    form.participantType != definition.programType.formParticipantType
             )
         ) {
             throw ExpectedException(HttpStatus.BAD_REQUEST, "프로그램 폼의 행사 또는 참여 유형이 일치하지 않습니다.")
@@ -262,8 +260,6 @@ class ProgramPolicyClient(
     private companion object {
         const val DROPDOWN = "DROPDOWN"
         const val PROGRAM_PURPOSE = "PROGRAM"
-        const val STANDARD_PARTICIPANT = "STANDARD"
-        const val TRAINEE_PARTICIPANT = "TRAINEE"
         const val GUARDIAN_POLICY_HEADER = "X-Program-Guardian-Policy-Version"
         const val GUARDIAN_SCHOOL_HEADER = "X-Program-Guardian-School-Value-Version"
         const val PROMOTION_POLICY_HEADER = "X-Program-Promotion-Policy-Version"

@@ -10,27 +10,39 @@ import org.mockito.Mockito.`when`
 import org.springframework.http.HttpStatus
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.service.ExpoFeatureSupport
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.training.service.TrainingApplicationCommand
 import team.startup.expo.domain.training.service.TrainingDependenciesClient
 import team.startup.expo.domain.training.service.TrainingOperation
 import team.startup.expo.domain.training.service.TrainingOperationType
+import team.startup.expo.domain.training.service.TrainingProgramReference
 import team.startup.expo.domain.training.service.TrainingSmsOutboxSupport
 import team.startup.expo.domain.training.service.impl.TrainingApplicationSmsServiceImpl
 import team.startup.expo.global.exception.ExpectedException
+import team.startup.expo.support.trainingProgram
 import java.time.Instant
 
 class TrainingApplicationSmsServiceImplTests {
     private val expo = Expo("expo-1", "제목", "설명", "2030-01-01", "2030-01-02", "광주", null, "127", "37", 3, 1, 10, 20)
-    private val program = TrainingProgram(5, "연수", "2030-01-02T09:00", "2030-01-02T10:00", Category.CHOICE, expo)
+
+    // 옛 연수 ID 5, 통합 tb_program ID 12
+    private val program = trainingProgram(5, "연수", "2030-01-02T09:00", "2030-01-02T10:00", Category.CHOICE, expo, id = 12)
     private val operation =
         TrainingOperation("event-1", "token", TrainingOperationType.REPLACE, "expo-1", 7, "PUT", "/path", "{}", 0, Instant.EPOCH)
     private val texts = mutableListOf<String?>()
+    private val commands = mutableListOf<TrainingApplicationCommand>()
 
-    // prepare에 넘긴 문자 본문을 모은다. 나머지 outbox 기록 메서드는 아무것도 하지 않는다.
+    // prepare에 넘긴 명령과 문자 본문을 모은다. 나머지 outbox 기록 메서드는 아무것도 하지 않는다.
     private val outbox =
         mock(TrainingSmsOutboxSupport::class.java) { invocation ->
-            if (invocation.method.name == "prepare") operation.also { texts += invocation.getArgument<String?>(2) } else null
+            if (invocation.method.name == "prepare") {
+                operation.also {
+                    commands += invocation.getArgument<TrainingApplicationCommand>(0)
+                    texts += invocation.getArgument<String?>(2)
+                }
+            } else {
+                null
+            }
         }
     private val dependencies = mock(TrainingDependenciesClient::class.java)
     private val features = mock(ExpoFeatureSupport::class.java)
@@ -47,6 +59,13 @@ class TrainingApplicationSmsServiceImplTests {
         apply(autoNotification = true)
 
         texts shouldBe listOf("[제목] 연수 신청이 완료되었습니다.\n* 2030-01-02T09:00 ~ 2030-01-02T10:00: 연수")
+    }
+
+    @Test
+    fun `Application 신청 명령은 연수의 옛 ID를 쓴다`() {
+        apply(autoNotification = false)
+
+        commands.single().programs shouldBe listOf(TrainingProgramReference(5, "expo-1", Category.CHOICE))
     }
 
     @Test

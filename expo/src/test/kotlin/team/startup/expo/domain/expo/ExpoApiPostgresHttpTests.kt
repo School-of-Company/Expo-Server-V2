@@ -39,18 +39,19 @@ import team.startup.expo.domain.image.entity.ExpoImage
 import team.startup.expo.domain.image.repository.ExpoImageRepository
 import team.startup.expo.domain.image.service.ImageCleanupService
 import team.startup.expo.domain.image.storage.impl.LocalImageStorage
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.global.client.ApplicationClient
 import team.startup.expo.global.client.AttentionClient
 import team.startup.expo.global.client.FormClient
 import team.startup.expo.global.client.PublicFormClient
 import team.startup.expo.global.client.StandardUserClient
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
 import team.startup.expo.support.feignClient
+import team.startup.expo.support.standardProgram
+import team.startup.expo.support.trainingProgram
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.ObjectNode
 import java.awt.image.BufferedImage
@@ -119,10 +120,11 @@ class ExpoApiPostgresHttpTests {
     private lateinit var attendances: team.startup.expo.global.attendance.ProgramAttendanceClient
 
     @Autowired
-    private lateinit var standardProgramRepository: StandardProgramRepository
+    private lateinit var programRepository: ProgramRepository
 
-    @Autowired
-    private lateinit var trainingProgramRepository: TrainingProgramRepository
+    private val standardProgramRepository by lazy { TypedProgramRepository(programRepository, ProgramType.STANDARD) }
+
+    private val trainingProgramRepository by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
 
     @Autowired
     private lateinit var cancelAccessRepository: AdminApplicationCancelAccessRepository
@@ -158,7 +160,9 @@ class ExpoApiPostgresHttpTests {
         remoteAttendances.clear()
         failedProgramDeletion = null
         remoteApplications.clear()
-        jdbcTemplate.execute("TRUNCATE TABLE tb_expo_image, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE")
+        jdbcTemplate.execute(
+            "TRUNCATE TABLE tb_expo_image, tb_training_program_id_map, tb_program, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE",
+        )
     }
 
     @Test
@@ -216,7 +220,7 @@ class ExpoApiPostgresHttpTests {
             program.title shouldBe "연수 프로그램"
             program.startedAt shouldBe "2026-09-24T10:00"
             program.endedAt shouldBe "2026-09-24T11:00"
-            program.category.name shouldBe "ESSENTIAL"
+            program.category?.name shouldBe "ESSENTIAL"
             program.expo?.id shouldBe expoId
         }
         // 생성자(JWT 주체 1)에게만 신청 취소·수동 확정 권한을 기본 부여한다.
@@ -311,8 +315,8 @@ class ExpoApiPostgresHttpTests {
         val created = postExpo(VALID_REQUEST_JSON.replace("https://example.com/cover.png", firstUrl), "ROLE_ADMIN")
         val expoId = objectMapper.readTree(created.body()).get("expoId").asString()
         val expo = expoRepository.findById(expoId).orElseThrow()
-        val standardId = standardProgramRepository.findByExpo(expo).single().id!!
-        val trainingId = trainingProgramRepository.findByExpo(expo).single().id!!
+        val standardId = standardProgramRepository.findByExpo(expo).single().legacyId
+        val trainingId = trainingProgramRepository.findByExpo(expo).single().legacyId
         val secondUrl = objectMapper.readTree(uploadImage(pngBytes()).body()).get("imageURL").asString()
 
         val response =
@@ -490,8 +494,8 @@ class ExpoApiPostgresHttpTests {
 
         val expoId = createExpo()
         val expo = expoRepository.findById(expoId).orElseThrow()
-        val standardId = standardProgramRepository.findByExpo(expo).single().id!!
-        val trainingId = trainingProgramRepository.findByExpo(expo).single().id!!
+        val standardId = standardProgramRepository.findByExpo(expo).single().legacyId
+        val trainingId = trainingProgramRepository.findByExpo(expo).single().legacyId
         val unchanged =
             """
             {
@@ -536,8 +540,8 @@ class ExpoApiPostgresHttpTests {
     fun `삭제는 세 소유 서비스를 순서대로 정리한 뒤 로컬 프로그램까지 삭제하고 빈 204를 반환한다`() {
         val expoId = createExpo()
         val expo = expoRepository.findById(expoId).orElseThrow()
-        val standardId = standardProgramRepository.findByExpo(expo).single().id!!
-        val trainingId = trainingProgramRepository.findByExpo(expo).single().id!!
+        val standardId = standardProgramRepository.findByExpo(expo).single().legacyId
+        val trainingId = trainingProgramRepository.findByExpo(expo).single().legacyId
         val calls = mutableListOf<String>()
 
         withDeletionServer { exchange ->
@@ -625,16 +629,17 @@ class ExpoApiPostgresHttpTests {
         }.use {
             request("/expo/$expoId", "DELETE").statusCode() shouldBe 204
         }
+        // 일반은 tb_program ID(1·5), 연수는 옛 ID(1·3)로 요청한다. 다른 박람회는 일반 3, 연수 옛 ID 2다.
         calls shouldBe
             listOf(
                 "/attendance/internal/program-attendances/standard/1",
-                "/attendance/internal/program-attendances/standard/3",
+                "/attendance/internal/program-attendances/standard/5",
                 "/attendance/internal/program-attendances/training/1",
                 "/attendance/internal/program-attendances/training/3",
                 "/attendance/internal/expos/$expoId",
             )
         expoRepository.existsById(otherExpoId) shouldBe true
-        standardProgramRepository.existsById(2) shouldBe true
+        standardProgramRepository.existsById(3) shouldBe true
         trainingProgramRepository.existsById(2) shouldBe true
     }
 
@@ -1077,8 +1082,8 @@ class ExpoApiPostgresHttpTests {
             "/expo/$expoId",
             "PATCH",
             updateRequest(
-                standardProgramRepository.findByExpo(expo).single().id!!,
-                trainingProgramRepository.findByExpo(expo).single().id!!,
+                standardProgramRepository.findByExpo(expo).single().legacyId,
+                trainingProgramRepository.findByExpo(expo).single().legacyId,
             ),
         ).statusCode() shouldBe 204
         expoRepository.findById(expoId).orElseThrow().participantPhoneVerificationRevision shouldBe 2L
@@ -1278,18 +1283,18 @@ class ExpoApiPostgresHttpTests {
     fun `내부 연수 프로그램 일괄 조회는 중복을 합쳐 ID순으로 반환하고 시간은 저장값 그대로 준다`() {
         val expoId = createExpo()
         val expo = expoRepository.findById(expoId).orElseThrow()
-        val firstId = trainingProgramRepository.findByExpo(expo).single().id!!
+        val firstId = trainingProgramRepository.findByExpo(expo).single().legacyId
         val secondId =
             trainingProgramRepository
                 .saveAndFlush(
-                    TrainingProgram(
+                    trainingProgram(
                         title = "두 번째 연수",
                         startedAt = "2026-09-24 13:00",
                         endedAt = "2026-09-24 14:00",
                         category = Category.CHOICE,
                         expo = expo,
                     ),
-                ).id!!
+                ).legacyId
 
         val response = internalBatch(expoId, """{"programIds":[$secondId,$firstId,$secondId]}""")
         val empty = internalBatch(expoId, """{"programIds":[]}""")
@@ -1310,8 +1315,8 @@ class ExpoApiPostgresHttpTests {
     fun `내부 연수 프로그램 일괄 조회는 다른 박람회나 없는 ID와 잘못된 요청을 명시적으로 거부한다`() {
         val expoId = createExpo()
         val otherExpoId = createExpo()
-        val programId = trainingProgramRepository.findByExpo(expoRepository.findById(expoId).orElseThrow()).single().id!!
-        val otherProgramId = trainingProgramRepository.findByExpo(expoRepository.findById(otherExpoId).orElseThrow()).single().id!!
+        val programId = trainingProgramRepository.findByExpo(expoRepository.findById(expoId).orElseThrow()).single().legacyId
+        val otherProgramId = trainingProgramRepository.findByExpo(expoRepository.findById(otherExpoId).orElseThrow()).single().legacyId
 
         assertError(internalBatch(expoId, """{"programIds":[$programId,$otherProgramId]}"""), 404, "연수 프로그램을 찾지 못했습니다.")
         assertError(internalBatch(expoId, """{"programIds":[$programId,999999]}"""), 404, "연수 프로그램을 찾지 못했습니다.")
@@ -1330,8 +1335,8 @@ class ExpoApiPostgresHttpTests {
     fun `내부 일반 프로그램 조회는 같은 박람회 소속일 때만 ID와 제목을 반환한다`() {
         val expoId = createExpo()
         val otherExpoId = createExpo()
-        val programId = standardProgramRepository.findByExpo(expoRepository.findById(expoId).orElseThrow()).single().id!!
-        val otherProgramId = standardProgramRepository.findByExpo(expoRepository.findById(otherExpoId).orElseThrow()).single().id!!
+        val programId = standardProgramRepository.findByExpo(expoRepository.findById(expoId).orElseThrow()).single().legacyId
+        val otherProgramId = standardProgramRepository.findByExpo(expoRepository.findById(otherExpoId).orElseThrow()).single().legacyId
 
         val response = internalStandard(expoId, programId.toString())
 
@@ -1348,8 +1353,8 @@ class ExpoApiPostgresHttpTests {
     fun `내부 프로그램 조회는 토큰 누락과 불일치를 거부하고 관리자 JWT로 대체되지 않는다`() {
         val expoId = createExpo()
         val expo = expoRepository.findById(expoId).orElseThrow()
-        val trainingId = trainingProgramRepository.findByExpo(expo).single().id!!
-        val standardId = standardProgramRepository.findByExpo(expo).single().id!!
+        val trainingId = trainingProgramRepository.findByExpo(expo).single().legacyId
+        val standardId = standardProgramRepository.findByExpo(expo).single().legacyId
         val batch = "/internal/expo/$expoId/training-programs/batch" to """{"programIds":[$trainingId]}"""
         val standard = "/internal/expo/$expoId/standard-programs/$standardId"
 
@@ -1368,29 +1373,29 @@ class ExpoApiPostgresHttpTests {
         val expoId = createExpo()
         createExpo()
         val expo = expoRepository.findById(expoId).orElseThrow()
-        val standardId = standardProgramRepository.findByExpo(expo).single().id!!
-        val trainingId = trainingProgramRepository.findByExpo(expo).single().id!!
+        val standardId = standardProgramRepository.findByExpo(expo).single().legacyId
+        val trainingId = trainingProgramRepository.findByExpo(expo).single().legacyId
         val secondStandardId =
             standardProgramRepository
                 .saveAndFlush(
-                    StandardProgram(
+                    standardProgram(
                         title = "두 번째 일반",
                         startedAt = "2026-09-24 12:00",
                         endedAt = "2026-09-24 13:00",
                         expo = expo,
                     ),
-                ).id!!
+                ).legacyId
         val secondTrainingId =
             trainingProgramRepository
                 .saveAndFlush(
-                    TrainingProgram(
+                    trainingProgram(
                         title = "두 번째 연수",
                         startedAt = "2026-09-24 13:00",
                         endedAt = "2026-09-24 14:00",
                         category = Category.CHOICE,
                         expo = expo,
                     ),
-                ).id!!
+                ).legacyId
 
         val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
         statistics.clear()
@@ -1459,7 +1464,8 @@ class ExpoApiPostgresHttpTests {
         standardPrograms.size() shouldBe 2
         standardPrograms[0].get("id").asLong() shouldBe standardId
         standardPrograms[0].get("title").asString() shouldBe "수정 일반"
-        standardPrograms[1].get("id").asLong() shouldBe (standardId + 1)
+        // 일반 ID는 tb_program ID라 연수가 먼저 받은 ID(2)를 건너뛴다. 연수 옛 ID는 매핑 표에서 이어진다.
+        standardPrograms[1].get("id").asLong() shouldBe (standardId + 2)
         standardPrograms[1].get("title").asString() shouldBe "신규 일반"
         trainingPrograms.size() shouldBe 2
         trainingPrograms[0].get("id").asLong() shouldBe trainingId
@@ -1474,8 +1480,8 @@ class ExpoApiPostgresHttpTests {
         val expo = expoRepository.findById(expoId).orElseThrow()
         expo.plusApplicationPerson()
         expoRepository.saveAndFlush(expo)
-        val standardId = standardProgramRepository.findByExpo(expo).single().id!!
-        val trainingId = trainingProgramRepository.findByExpo(expo).single().id!!
+        val standardId = standardProgramRepository.findByExpo(expo).single().legacyId
+        val trainingId = trainingProgramRepository.findByExpo(expo).single().legacyId
         val updateRequest = updateRequest(standardId, trainingId)
 
         val response = request("/expo/$expoId", "PATCH", updateRequest)
@@ -1545,20 +1551,21 @@ class ExpoApiPostgresHttpTests {
     @Test
     fun `PATCH는 누락 ID만 정리하고 유지하는 프로그램의 신청은 건드리지 않는다`() {
         val expoId = createExpo()
+        // 새 일반 프로그램은 연수가 받은 tb_program ID 2 다음인 3이다.
         request("/standard/$expoId", "POST", STANDARD_PROGRAM_JSON).statusCode() shouldBe 201
         remoteApplications.addAll(
             listOf(
                 "/internal/standard-program-applications/program/1",
-                "/internal/standard-program-applications/program/2",
+                "/internal/standard-program-applications/program/3",
                 "/internal/training-program-applications/program/1",
             ),
         )
         request("/expo/$expoId", "PATCH", updateRequest(1, 1)).statusCode() shouldBe 204
-        programDeletionCalls.toList() shouldBe listOf("/internal/standard-program-applications/program/2")
+        programDeletionCalls.toList() shouldBe listOf("/internal/standard-program-applications/program/3")
         remoteApplications.toSet() shouldBe
             setOf("/internal/standard-program-applications/program/1", "/internal/training-program-applications/program/1")
         standardProgramRepository.existsById(1) shouldBe true
-        standardProgramRepository.existsById(2) shouldBe false
+        standardProgramRepository.existsById(3) shouldBe false
         trainingProgramRepository.existsById(1) shouldBe true
     }
 
@@ -1580,14 +1587,14 @@ class ExpoApiPostgresHttpTests {
                 """.trimIndent(),
             )
             jdbcTemplate.execute(
-                "CREATE TRIGGER fail_program_delete BEFORE DELETE ON tb_training_program FOR EACH ROW EXECUTE FUNCTION fail_program_delete()",
+                "CREATE TRIGGER fail_program_delete BEFORE DELETE ON tb_program FOR EACH ROW WHEN (OLD.program_type = 'TRAINING') EXECUTE FUNCTION fail_program_delete()",
             )
             request("/expo/$expoId", "PATCH", EMPTY_UPDATE_REQUEST_JSON).statusCode() shouldBe 500
             databaseSnapshot(expoId) shouldBe before
             remoteApplications.size shouldBe 2
             programDeletionCalls.isEmpty() shouldBe true
         } finally {
-            jdbcTemplate.execute("DROP TRIGGER IF EXISTS fail_program_delete ON tb_training_program")
+            jdbcTemplate.execute("DROP TRIGGER IF EXISTS fail_program_delete ON tb_program")
             jdbcTemplate.execute("DROP FUNCTION IF EXISTS fail_program_delete()")
         }
         request("/expo/$expoId", "PATCH", EMPTY_UPDATE_REQUEST_JSON).statusCode() shouldBe 204
@@ -1601,14 +1608,14 @@ class ExpoApiPostgresHttpTests {
     fun `PATCH 출석 정리 일부 성공은 로컬 삭제를 유지한 채 재시도하며 다른 ID 영역을 유지한다`() {
         val expoId = createExpo()
         request("/standard/$expoId", "POST", STANDARD_PROGRAM_JSON).statusCode() shouldBe 201
-        val standard = "/internal/program-attendances/standard/2"
+        val standard = "/internal/program-attendances/standard/3"
         val training = "/internal/program-attendances/training/1"
         remoteAttendances.addAll(listOf(standard, training, "/internal/program-attendances/standard/1"))
         val payload = objectMapper.readTree(updateRequest(1, 1)) as ObjectNode
         payload.withArray("updateTrainingProRequestDto").removeAll()
         failedProgramDeletion = training
         request("/expo/$expoId", "PATCH", payload.toString()).statusCode() shouldBe 502
-        standardProgramRepository.existsById(2) shouldBe false
+        standardProgramRepository.existsById(3) shouldBe false
         trainingProgramRepository.existsById(1) shouldBe false
         remoteAttendances.toSet() shouldBe setOf(training, "/internal/program-attendances/standard/1")
         failedProgramDeletion = null
@@ -1679,11 +1686,11 @@ class ExpoApiPostgresHttpTests {
     fun `실제 HTTP 수정은 중복 타 박람회 미존재 프로그램 ID를 409로 거부한다`() {
         val targetExpoId = createExpo()
         val targetExpo = expoRepository.findById(targetExpoId).orElseThrow()
-        val targetStandardId = standardProgramRepository.findByExpo(targetExpo).single().id!!
-        val targetTrainingId = trainingProgramRepository.findByExpo(targetExpo).single().id!!
+        val targetStandardId = standardProgramRepository.findByExpo(targetExpo).single().legacyId
+        val targetTrainingId = trainingProgramRepository.findByExpo(targetExpo).single().legacyId
         val otherExpoId = createExpo()
         val otherExpo = expoRepository.findById(otherExpoId).orElseThrow()
-        val otherStandardId = standardProgramRepository.findByExpo(otherExpo).single().id!!
+        val otherStandardId = standardProgramRepository.findByExpo(otherExpo).single().legacyId
 
         val duplicateIdRequest = objectMapper.readTree(updateRequest(targetStandardId, targetTrainingId)) as ObjectNode
         duplicateIdRequest.withArray("updateStandardProRequestDto").add(
@@ -1721,8 +1728,8 @@ class ExpoApiPostgresHttpTests {
     fun `실제 HTTP 수정 중 Training 저장 실패는 모든 테이블을 요청 전 상태로 롤백한다`() {
         val expoId = createExpo()
         val expo = expoRepository.findById(expoId).orElseThrow()
-        val standardId = standardProgramRepository.findByExpo(expo).single().id!!
-        val trainingId = trainingProgramRepository.findByExpo(expo).single().id!!
+        val standardId = standardProgramRepository.findByExpo(expo).single().legacyId
+        val trainingId = trainingProgramRepository.findByExpo(expo).single().legacyId
         val before = databaseSnapshot(expoId)
 
         withTrainingWriteFailure {
@@ -1822,8 +1829,8 @@ class ExpoApiPostgresHttpTests {
     fun `독립 트랜잭션의 카운터 변경과 실제 HTTP 수정이 겹쳐도 두 카운터를 보존한다`() {
         val expoId = createExpo()
         val expo = expoRepository.findById(expoId).orElseThrow()
-        val standardId = standardProgramRepository.findByExpo(expo).single().id!!
-        val trainingId = trainingProgramRepository.findByExpo(expo).single().id!!
+        val standardId = standardProgramRepository.findByExpo(expo).single().legacyId
+        val trainingId = trainingProgramRepository.findByExpo(expo).single().legacyId
         val counterConnection = postgres.createConnection("")
         counterConnection.autoCommit = false
         val patchFuture: CompletableFuture<HttpResponse<String>>
@@ -2017,8 +2024,10 @@ class ExpoApiPostgresHttpTests {
     private fun databaseSnapshot(expoId: String): Map<String, List<Map<String, Any?>>> =
         mapOf(
             "expo" to jdbcTemplate.queryForList("SELECT * FROM tb_expo WHERE id = ?", expoId),
-            "standard" to jdbcTemplate.queryForList("SELECT * FROM tb_standard_program WHERE expo_id = ? ORDER BY id", expoId),
-            "training" to jdbcTemplate.queryForList("SELECT * FROM tb_training_program WHERE expo_id = ? ORDER BY id", expoId),
+            "standard" to
+                jdbcTemplate.queryForList("SELECT * FROM tb_program WHERE program_type = 'STANDARD' AND expo_id = ? ORDER BY id", expoId),
+            "training" to
+                jdbcTemplate.queryForList("SELECT * FROM tb_program WHERE program_type = 'TRAINING' AND expo_id = ? ORDER BY id", expoId),
         )
 
     private fun withTrainingWriteFailure(block: () -> Unit) {
@@ -2036,12 +2045,12 @@ class ExpoApiPostgresHttpTests {
                 """.trimIndent(),
             )
             jdbcTemplate.execute(
-                "CREATE TRIGGER fail_training_write BEFORE INSERT OR UPDATE ON tb_training_program " +
-                    "FOR EACH ROW EXECUTE FUNCTION fail_training_write()",
+                "CREATE TRIGGER fail_training_write BEFORE INSERT OR UPDATE ON tb_program " +
+                    "FOR EACH ROW WHEN (NEW.program_type = 'TRAINING') EXECUTE FUNCTION fail_training_write()",
             )
             block()
         } finally {
-            jdbcTemplate.execute("DROP TRIGGER IF EXISTS fail_training_write ON tb_training_program")
+            jdbcTemplate.execute("DROP TRIGGER IF EXISTS fail_training_write ON tb_program")
             jdbcTemplate.execute("DROP FUNCTION IF EXISTS fail_training_write()")
         }
     }

@@ -28,15 +28,15 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.presentation.dto.request.ProgramPolicyRequest
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramDefinition
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.repository.ProgramChangeRepository
 import team.startup.expo.domain.expo.service.ProgramPolicySupport
 import team.startup.expo.domain.image.entity.ExpoImage
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.standardProgram
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.ObjectNode
@@ -84,7 +84,9 @@ class ProgramPoliciesPostgresHttpTests {
     private lateinit var forms: team.startup.expo.domain.expo.repository.ProgramFormChangeRepository
 
     @Autowired
-    private lateinit var standards: StandardProgramRepository
+    private lateinit var programRepository: ProgramRepository
+
+    private val standards by lazy { TypedProgramRepository(programRepository, ProgramType.STANDARD) }
 
     @Autowired
     private lateinit var imageRepository: team.startup.expo.domain.image.repository.ExpoImageRepository
@@ -92,8 +94,7 @@ class ProgramPoliciesPostgresHttpTests {
     @Autowired
     private lateinit var expos: ExpoRepository
 
-    @Autowired
-    private lateinit var trainings: TrainingProgramRepository
+    private val trainings by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
 
     @Autowired
     private lateinit var programChanges: ProgramChangeRepository
@@ -244,11 +245,13 @@ class ProgramPoliciesPostgresHttpTests {
         lookup().get("startedAt").asString() shouldBe "2026-10-13T00:00:00Z"
         lookup().get("endedAt").asString() shouldBe "2026-10-13T01:00:00Z"
 
-        jdbc.update("UPDATE tb_standard_program SET started_at = '2026-10-13 09:00', ended_at = '2026-10-14T10:30' WHERE id = 1")
+        jdbc.update(
+            "UPDATE tb_program SET started_at = '2026-10-13 09:00', ended_at = '2026-10-14T10:30' WHERE program_type = 'STANDARD' AND id = 1",
+        )
         lookup().get("startedAt").asString() shouldBe "2026-10-13T00:00:00Z"
         lookup().get("endedAt").asString() shouldBe "2026-10-14T01:30:00Z"
 
-        jdbc.update("UPDATE tb_standard_program SET started_at = '', ended_at = 'invalid' WHERE id = 1")
+        jdbc.update("UPDATE tb_program SET started_at = '', ended_at = 'invalid' WHERE program_type = 'STANDARD' AND id = 1")
         val empty = lookup()
         empty.get("id").asLong() shouldBe 1L
         empty.get("startedAt").isNull shouldBe true
@@ -306,7 +309,7 @@ class ProgramPoliciesPostgresHttpTests {
             val invalid = (mapper.readTree(current.policyJson) as ObjectNode).set(field, mapper.valueToTree(value))
             shouldThrow<DataIntegrityViolationException> {
                 standards.saveAndFlush(
-                    StandardProgram(
+                    standardProgram(
                         current.id,
                         current.title,
                         current.startedAt,
@@ -855,7 +858,7 @@ class ProgramPoliciesPostgresHttpTests {
                 """CREATE FUNCTION fail_program_update() RETURNS trigger AS ${'$'}t${'$'} BEGIN RAISE EXCEPTION 'forced'; END; ${'$'}t${'$'} LANGUAGE plpgsql""",
             )
             jdbc.execute(
-                "CREATE TRIGGER fail_program_update BEFORE UPDATE ON tb_training_program FOR EACH ROW EXECUTE FUNCTION fail_program_update()",
+                "CREATE TRIGGER fail_program_update BEFORE UPDATE ON tb_program FOR EACH ROW WHEN (OLD.program_type = 'TRAINING') EXECUTE FUNCTION fail_program_update()",
             )
             request(
                 "/training/1",
@@ -864,7 +867,7 @@ class ProgramPoliciesPostgresHttpTests {
             ).statusCode() shouldBe
                 500
         } finally {
-            jdbc.execute("DROP TRIGGER IF EXISTS fail_program_update ON tb_training_program")
+            jdbc.execute("DROP TRIGGER IF EXISTS fail_program_update ON tb_program")
             jdbc.execute("DROP FUNCTION IF EXISTS fail_program_update()")
         }
         pending() shouldBe 1L
@@ -974,14 +977,18 @@ class ProgramPoliciesPostgresHttpTests {
             role = null,
         ).statusCode() shouldBe
             409
-        val original = jdbc.queryForObject("SELECT policy_json FROM tb_standard_program WHERE id=1", String::class.java)!!
+        val original =
+            jdbc.queryForObject(
+                "SELECT policy_json FROM tb_program WHERE program_type = 'STANDARD' AND id = 1",
+                String::class.java,
+            )!!
         listOf(
             original.replace("\"capacity\":2", "\"capacity\":0"),
             original.replace("\"waitingCapacity\":1", "\"waitingCapacity\":-1"),
             original.replace("TEACHER", "UNKNOWN"),
         ).forEach { invalid ->
             assertThrows(DataIntegrityViolationException::class.java) {
-                jdbc.update("UPDATE tb_standard_program SET policy_json=? WHERE id=1", invalid)
+                jdbc.update("UPDATE tb_program SET policy_json=? WHERE program_type = 'STANDARD' AND id = 1", invalid)
             }
         }
         markDeleting(EXPO)
@@ -1379,9 +1386,12 @@ class ProgramPoliciesPostgresHttpTests {
                     "2026-10-11T00:00:00Z",
                     "2026-10-02T00:00:00Z",
                 ).replace("2026-10-12T00:00:00Z", "2026-10-20T00:00:00Z")
-        jdbc.update("UPDATE tb_training_program SET policy_json=? WHERE id=1", expanded)
+        jdbc.update(
+            "UPDATE tb_program SET policy_json=? WHERE id = (SELECT program_id FROM tb_training_program_id_map WHERE legacy_id = 1)",
+            expanded,
+        )
         val closed = policy(group = list("standard")[1].get("groupId").asString()).replace("\"closed\":false", "\"closed\":true")
-        jdbc.update("UPDATE tb_standard_program SET policy_json=? WHERE id=2", closed)
+        jdbc.update("UPDATE tb_program SET policy_json=? WHERE program_type = 'STANDARD' AND id = 2", closed)
         val usage = mapper.readTree(internal("/internal/forms/by-id/$STANDARD_FORM/usage").body())
         usage.get("referenced").asBoolean() shouldBe true
         usage.get("applicationStartedAt").asString() shouldBe "2026-10-02T00:00:00Z"
@@ -1622,7 +1632,7 @@ class ProgramPoliciesPostgresHttpTests {
         val executor = Executors.newFixedThreadPool(2)
         try {
             repeat(6) {
-                jdbc.execute("TRUNCATE tb_program_form_change, tb_standard_program RESTART IDENTITY CASCADE")
+                jdbc.execute("TRUNCATE tb_program_form_change, tb_program RESTART IDENTITY CASCADE")
                 val start = CountDownLatch(1)
                 val path = formChange()
                 val create =
@@ -1658,8 +1668,8 @@ class ProgramPoliciesPostgresHttpTests {
         val created = request("/expo", "POST", createBody.replace("\"coverImage\":\"\"", "\"coverImage\":\"/image/place-test\""))
         created.statusCode() shouldBe 201
         val expoId = mapper.readTree(created.body()).get("expoId").asString()
-        val standardId = standards.findByExpoIdOrderByIdAsc(expoId).single().id!!
-        val trainingId = trainings.findByExpoIdOrderByIdAsc(expoId).single().id!!
+        val standardId = standards.findByExpoIdOrderByIdAsc(expoId).single().legacyId
+        val trainingId = trainings.findByExpoIdOrderByIdAsc(expoId).single().legacyId
         val updated =
             expoBody(
                 withPlace(body("standard", policy = null, id = standardId, revision = 1), "New S"),

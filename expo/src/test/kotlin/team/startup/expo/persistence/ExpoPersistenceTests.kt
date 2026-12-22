@@ -28,12 +28,13 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.repository.ExpoRepository
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.standardProgram
+import team.startup.expo.support.trainingProgram
 import java.sql.DriverManager
 
 @SpringBootTest(
@@ -51,10 +52,11 @@ class ExpoPersistenceTests {
     private lateinit var expoRepository: ExpoRepository
 
     @Autowired
-    private lateinit var trainingProgramRepository: TrainingProgramRepository
+    private lateinit var programRepository: ProgramRepository
 
-    @Autowired
-    private lateinit var standardProgramRepository: StandardProgramRepository
+    private val trainingProgramRepository by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
+
+    private val standardProgramRepository by lazy { TypedProgramRepository(programRepository, ProgramType.STANDARD) }
 
     @Autowired
     private lateinit var entityManager: EntityManager
@@ -67,7 +69,10 @@ class ExpoPersistenceTests {
 
     @BeforeEach
     fun clearTables() {
-        jdbcTemplate.execute("TRUNCATE TABLE tb_expo_image, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE")
+        jdbcTemplate.execute(
+            "TRUNCATE TABLE tb_expo_image, tb_training_program_id_map, tb_program, tb_training_program, tb_standard_program, tb_expo " +
+                "RESTART IDENTITY CASCADE",
+        )
     }
 
     @Test
@@ -146,37 +151,41 @@ class ExpoPersistenceTests {
 
     @Test
     @Transactional
-    fun `Training 프로그램은 identity enum 관계와 repository 조건을 보존한다`() {
+    fun `연수는 유형·연수 구분·관계와 옛 ID 매핑을 보존한다`() {
         val expoA = expo()
         val expoB = expo(id = EXPO_B_ID, title = "박람회 B")
         expoRepository.saveAllAndFlush(listOf(expoA, expoB))
+        // 일반 프로그램이 먼저 tb_program ID 1을 받으므로 연수의 새 ID와 옛 ID가 갈린다.
+        standardProgramRepository.saveAndFlush(standard(expo = expoA))
 
-        val essential = trainingProgram(expo = expoA, category = Category.ESSENTIAL)
-        val choice = trainingProgram(title = "선택", expo = expoB, category = Category.CHOICE)
-        val nullable = trainingProgram(title = "관계 없음", expo = null)
-        trainingProgramRepository.saveAllAndFlush(listOf(essential, choice, nullable))
-        val essentialId = essential.id!!
-        val choiceId = choice.id!!
-        val nullableId = nullable.id!!
+        val (essential, choice, nullable) =
+            trainingProgramRepository.saveAllAndFlush(
+                listOf(
+                    training(expo = expoA, category = Category.ESSENTIAL),
+                    training(title = "선택", expo = expoB, category = Category.CHOICE),
+                    training(title = "관계 없음", expo = null),
+                ),
+            )
+        listOf(essential, choice, nullable).map { it.id to it.legacyId } shouldBe listOf(2L to 1L, 3L to 2L, 4L to 3L)
         entityManager.clear()
 
-        trainingProgramRepository.findByExpo(expoRepository.getReferenceById(EXPO_ID)).map { it.id } shouldBe
-            listOf(essentialId)
-        trainingProgramRepository.findAllByIdIn(listOf(essentialId, choiceId)).map { it.id }.toSet() shouldBe
-            setOf(essentialId, choiceId)
-        trainingProgramRepository.findAllByIdIn(emptyList()) shouldBe emptyList()
-        trainingProgramRepository.findById(nullableId).orElseThrow().expo shouldBe null
-        jdbcTemplate.queryForObject(
-            "SELECT category FROM tb_training_program WHERE id = ?",
-            String::class.java,
-            essentialId,
-        ) shouldBe "ESSENTIAL"
-        jdbcTemplate.queryForObject(
-            "SELECT category FROM tb_training_program WHERE id = ?",
-            String::class.java,
-            choiceId,
-        ) shouldBe "CHOICE"
-        trainingProgramRepository.findById(essentialId).orElseThrow().let {
+        trainingProgramRepository.findByExpo(expoRepository.getReferenceById(EXPO_ID)).map { it.legacyId } shouldBe listOf(1L)
+        trainingProgramRepository.findAllByIdIn(listOf(1, 2)).map { it.legacyId }.toSet() shouldBe setOf(1L, 2L)
+        trainingProgramRepository.findById(3).orElseThrow().expo shouldBe null
+        // 일반 프로그램 ID 1과 연수 옛 ID 1은 유형으로 구분한다.
+        standardProgramRepository.findById(1).orElseThrow().type shouldBe ProgramType.STANDARD
+        trainingProgramRepository.findById(1).orElseThrow().id shouldBe 2L
+        jdbcTemplate.queryForList(
+            "SELECT p.program_type, p.category, m.legacy_id FROM tb_program p " +
+                "LEFT JOIN tb_training_program_id_map m ON m.program_id = p.id ORDER BY p.id",
+        ) shouldBe
+            listOf(
+                mapOf("program_type" to "STANDARD", "category" to null, "legacy_id" to null),
+                mapOf("program_type" to "TRAINING", "category" to "ESSENTIAL", "legacy_id" to 1L),
+                mapOf("program_type" to "TRAINING", "category" to "CHOICE", "legacy_id" to 2L),
+                mapOf("program_type" to "TRAINING", "category" to "ESSENTIAL", "legacy_id" to 3L),
+            )
+        trainingProgramRepository.findById(1).orElseThrow().let {
             it.title shouldBe "필수"
             it.startedAt shouldBe "2026-09-22T09:00"
             it.endedAt shouldBe "2026-09-22T10:00"
@@ -186,18 +195,25 @@ class ExpoPersistenceTests {
     }
 
     @Test
-    fun `Training 데이터베이스 제약이 길이와 고아 관계를 거부한다`() {
+    fun `프로그램 데이터베이스 제약이 길이·고아 관계·유형별 연수 구분을 거부한다`() {
         assertRejected(
-            "INSERT INTO tb_training_program (title, started_at, ended_at, category) VALUES (?, 's', 'e', 'ESSENTIAL')",
+            "INSERT INTO tb_program ($PROGRAM_COLUMNS) VALUES ('TRAINING', ?, 's', 'e', 'ESSENTIAL', gen_random_uuid(), 1, false, true, 'TRAINEE')",
             "t".repeat(51),
         )
         assertRejected(
-            "INSERT INTO tb_training_program (title, started_at, ended_at, category) VALUES ('t', ?, 'e', 'ESSENTIAL')",
+            "INSERT INTO tb_program ($PROGRAM_COLUMNS) VALUES ('STANDARD', 't', ?, 'e', NULL, gen_random_uuid(), 1, true, true, 'PARTICIPANT')",
             "s".repeat(21),
         )
         assertRejected(
-            "INSERT INTO tb_training_program (title, started_at, ended_at, category, expo_id) VALUES ('t', 's', 'e', 'ESSENTIAL', ?)",
+            "INSERT INTO tb_program ($PROGRAM_COLUMNS, expo_id) VALUES ('STANDARD', 't', 's', 'e', NULL, gen_random_uuid(), 1, true, true, 'PARTICIPANT', ?)",
             EXPO_ID,
+        )
+        // 연수 구분은 연수만 가지며 연수는 반드시 가진다.
+        assertRejected(
+            "INSERT INTO tb_program ($PROGRAM_COLUMNS) VALUES ('STANDARD', 't', 's', 'e', 'ESSENTIAL', gen_random_uuid(), 1, true, true, 'PARTICIPANT')",
+        )
+        assertRejected(
+            "INSERT INTO tb_program ($PROGRAM_COLUMNS) VALUES ('TRAINING', 't', 's', 'e', NULL, gen_random_uuid(), 1, false, true, 'TRAINEE')",
         )
     }
 
@@ -207,35 +223,39 @@ class ExpoPersistenceTests {
         val expoA = expo()
         val expoB = expo(id = EXPO_B_ID, title = "박람회 B")
         expoRepository.saveAllAndFlush(listOf(expoA, expoB))
-        val trainingUpdate = trainingProgram(title = "연수 수정 전", expo = expoA)
-        val trainingBatch = trainingProgram(title = "연수 일괄 삭제", expo = expoA)
-        val trainingDerived = trainingProgram(title = "연수 조건 삭제", expo = expoA)
-        val trainingKeep = trainingProgram(title = "연수 유지", expo = expoB)
-        trainingProgramRepository.saveAllAndFlush(
-            listOf(trainingUpdate, trainingBatch, trainingDerived, trainingKeep),
-        )
-        val standardUpdate = standardProgram(title = "일반 수정 전", expo = expoA)
-        val standardBatch = standardProgram(title = "일반 일괄 삭제", expo = expoA)
-        val standardSingle = standardProgram(title = "일반 개별 삭제", expo = null)
-        val standardKeep = standardProgram(title = "일반 유지", expo = expoB)
-        standardProgramRepository.saveAllAndFlush(
-            listOf(standardUpdate, standardBatch, standardSingle, standardKeep),
-        )
-        val trainingUpdateId = trainingUpdate.id!!
-        val standardUpdateId = standardUpdate.id!!
+        val (trainingUpdate, trainingBatch, _, trainingKeep) =
+            trainingProgramRepository.saveAllAndFlush(
+                listOf(
+                    training(title = "연수 수정 전", expo = expoA),
+                    training(title = "연수 일괄 삭제", expo = expoA),
+                    training(title = "연수 조건 삭제", expo = expoA),
+                    training(title = "연수 유지", expo = expoB),
+                ),
+            )
+        val (standardUpdate, standardBatch, standardSingle, standardKeep) =
+            standardProgramRepository.saveAllAndFlush(
+                listOf(
+                    standard(title = "일반 수정 전", expo = expoA),
+                    standard(title = "일반 일괄 삭제", expo = expoA),
+                    standard(title = "일반 개별 삭제", expo = null),
+                    standard(title = "일반 유지", expo = expoB),
+                ),
+            )
 
         trainingProgramRepository.saveAndFlush(
             trainingProgram(
-                id = trainingUpdateId,
+                legacyId = trainingUpdate.legacyId,
+                id = trainingUpdate.id,
                 title = "연수 수정 후",
                 startedAt = "2026-09-22T11:00",
                 endedAt = "2026-09-22T12:00",
+                category = Category.ESSENTIAL,
                 expo = expoA,
             ),
         )
         standardProgramRepository.saveAndFlush(
-            standardProgram(
-                id = standardUpdateId,
+            standard(
+                id = standardUpdate.id,
                 title = "일반 수정 후",
                 startedAt = "2026-09-22T13:00",
                 endedAt = "2026-09-22T14:00",
@@ -245,35 +265,36 @@ class ExpoPersistenceTests {
         entityManager.clear()
 
         trainingProgramRepository.count() shouldBe 4L
-        trainingProgramRepository.findById(trainingUpdateId).orElseThrow().let {
-            it.id shouldBe trainingUpdateId
+        trainingProgramRepository.findById(trainingUpdate.legacyId).orElseThrow().let {
+            it.id shouldBe trainingUpdate.id
             it.title shouldBe "연수 수정 후"
             it.startedAt shouldBe "2026-09-22T11:00"
             it.endedAt shouldBe "2026-09-22T12:00"
             it.expo?.id shouldBe EXPO_ID
         }
         standardProgramRepository.count() shouldBe 4L
-        standardProgramRepository.findByIdAndExpoId(standardUpdateId, EXPO_ID).shouldNotBeNull().let {
-            it.id shouldBe standardUpdateId
+        standardProgramRepository.findByIdAndExpoId(standardUpdate.legacyId, EXPO_ID).shouldNotBeNull().let {
+            it.id shouldBe standardUpdate.id
             it.title shouldBe "일반 수정 후"
             it.startedAt shouldBe "2026-09-22T13:00"
             it.endedAt shouldBe "2026-09-22T14:00"
             it.expo?.id shouldBe EXPO_ID
         }
-        standardProgramRepository.findByIdAndExpoId(standardUpdateId, EXPO_B_ID) shouldBe null
+        standardProgramRepository.findByIdAndExpoId(standardUpdate.legacyId, EXPO_B_ID) shouldBe null
         standardProgramRepository.findByExpo(expoRepository.getReferenceById(EXPO_B_ID)).map { it.id } shouldBe
             listOf(standardKeep.id)
-        standardProgramRepository.findById(standardSingle.id!!).orElseThrow().expo shouldBe null
+        standardProgramRepository.findById(standardSingle.legacyId).orElseThrow().expo shouldBe null
 
-        trainingProgramRepository.deleteAllInBatch(listOf(trainingBatch))
-        standardProgramRepository.deleteAllInBatch(listOf(standardBatch))
-        standardProgramRepository.deleteById(standardSingle.id!!)
+        programRepository.deleteAllInBatch(listOf(trainingBatch, standardBatch))
+        standardProgramRepository.deleteById(standardSingle.legacyId)
         trainingProgramRepository.deleteAll(trainingProgramRepository.findByExpo(expoRepository.getReferenceById(EXPO_ID)))
         entityManager.flush()
         entityManager.clear()
 
         trainingProgramRepository.findAll().map { it.id } shouldBe listOf(trainingKeep.id)
-        standardProgramRepository.findAll().map { it.id }.toSet() shouldBe setOf(standardUpdateId, standardKeep.id)
+        standardProgramRepository.findAll().map { it.id }.toSet() shouldBe setOf(standardUpdate.id, standardKeep.id)
+        // 지운 연수의 매핑 행도 함께 지운다.
+        jdbcTemplate.queryForObject("SELECT count(*) FROM tb_training_program_id_map", Long::class.java) shouldBe 1L
         expoRepository.count() shouldBe 2L
 
         standardProgramRepository.deleteAll(standardProgramRepository.findByExpo(expoRepository.getReferenceById(EXPO_ID)))
@@ -288,12 +309,10 @@ class ExpoPersistenceTests {
     fun `Standard의 Expo 관계는 reload 뒤 LAZY proxy로 남는다`() {
         val expo = expo()
         expoRepository.saveAndFlush(expo)
-        val program = standardProgram(expo = expo)
-        standardProgramRepository.saveAndFlush(program)
-        val programId = program.id!!
+        val program = standardProgramRepository.saveAndFlush(standard(expo = expo))
         entityManager.clear()
 
-        val reloaded = standardProgramRepository.findById(programId).orElseThrow()
+        val reloaded = standardProgramRepository.findById(program.legacyId).orElseThrow()
         Hibernate.isInitialized(reloaded.expo) shouldBe false
         reloaded.expo?.title shouldBe "박람회"
         Hibernate.isInitialized(reloaded.expo) shouldBe true
@@ -304,30 +323,13 @@ class ExpoPersistenceTests {
     fun `Training의 Expo 관계는 reload 뒤 LAZY proxy로 남는다`() {
         val expo = expo()
         expoRepository.saveAndFlush(expo)
-        val program = trainingProgram(expo = expo)
-        trainingProgramRepository.saveAndFlush(program)
+        val program = trainingProgramRepository.saveAndFlush(training(expo = expo))
         entityManager.clear()
 
-        val reloaded = trainingProgramRepository.findById(requireNotNull(program.id)).orElseThrow()
+        val reloaded = trainingProgramRepository.findById(program.legacyId).orElseThrow()
         Hibernate.isInitialized(reloaded.expo) shouldBe false
         reloaded.expo?.title shouldBe "박람회"
         Hibernate.isInitialized(reloaded.expo) shouldBe true
-    }
-
-    @Test
-    fun `Standard 데이터베이스 제약이 길이와 고아 관계를 거부한다`() {
-        assertRejected(
-            "INSERT INTO tb_standard_program (title, started_at, ended_at) VALUES (?, 's', 'e')",
-            "t".repeat(51),
-        )
-        assertRejected(
-            "INSERT INTO tb_standard_program (title, started_at, ended_at) VALUES ('t', 's', ?)",
-            "e".repeat(21),
-        )
-        assertRejected(
-            "INSERT INTO tb_standard_program (title, started_at, ended_at, expo_id) VALUES ('t', 's', 'e', ?)",
-            EXPO_ID,
-        )
     }
 
     @Test
@@ -336,10 +338,10 @@ class ExpoPersistenceTests {
         val expoB = expo(id = EXPO_B_ID, title = "박람회 B")
         expoRepository.saveAllAndFlush(listOf(expoA, expoB))
         trainingProgramRepository.saveAllAndFlush(
-            listOf(trainingProgram(expo = expoA), trainingProgram(title = "유지", expo = expoB)),
+            listOf(training(expo = expoA), training(title = "유지", expo = expoB)),
         )
         standardProgramRepository.saveAllAndFlush(
-            listOf(standardProgram(expo = expoA), standardProgram(title = "유지", expo = expoB)),
+            listOf(standard(expo = expoA), standard(title = "유지", expo = expoB)),
         )
         entityManager.clear()
 
@@ -348,9 +350,10 @@ class ExpoPersistenceTests {
 
         trainingProgramRepository.count() shouldBe 1L
         standardProgramRepository.count() shouldBe 1L
+        jdbcTemplate.queryForObject("SELECT count(*) FROM tb_training_program_id_map", Long::class.java) shouldBe 1L
         expoRepository.count() shouldBe 1L
 
-        jdbcTemplate.update("DELETE FROM tb_standard_program WHERE expo_id = ?", EXPO_B_ID) shouldBe 1
+        jdbcTemplate.update("DELETE FROM tb_program WHERE expo_id = ? AND program_type = 'STANDARD'", EXPO_B_ID) shouldBe 1
         expoRepository.count() shouldBe 1L
     }
 
@@ -369,7 +372,7 @@ class ExpoPersistenceTests {
         flyway
             .info()
             .current()
-            .version.version shouldBe "47"
+            .version.version shouldBe "48"
 
         expoRepository.count() shouldBe 1L
         jdbcTemplate.queryForObject(
@@ -390,18 +393,11 @@ class ExpoPersistenceTests {
         assertRejected("UPDATE tb_expo SET x = ? WHERE id = ?", "x".repeat(16), EXPO_ID)
         assertRejected("UPDATE tb_expo SET y = ? WHERE id = ?", "y".repeat(16), EXPO_ID)
         assertRejected(
-            "INSERT INTO tb_training_program (title, started_at, ended_at, category) VALUES (NULL, 's', 'e', 'ESSENTIAL')",
+            "INSERT INTO tb_program ($PROGRAM_COLUMNS) VALUES ('TRAINING', NULL, 's', 'e', 'ESSENTIAL', gen_random_uuid(), 1, false, true, 'TRAINEE')",
         )
         assertRejected(
-            "INSERT INTO tb_training_program (title, started_at, ended_at, category) VALUES ('t', 's', ?, 'ESSENTIAL')",
+            "INSERT INTO tb_program ($PROGRAM_COLUMNS) VALUES ('STANDARD', 't', 's', ?, NULL, gen_random_uuid(), 1, true, true, 'PARTICIPANT')",
             "e".repeat(21),
-        )
-        assertRejected(
-            "INSERT INTO tb_standard_program (title, started_at, ended_at) VALUES (NULL, 's', 'e')",
-        )
-        assertRejected(
-            "INSERT INTO tb_standard_program (title, started_at, ended_at) VALUES ('t', ?, 'e')",
-            "s".repeat(21),
         )
     }
 
@@ -409,20 +405,20 @@ class ExpoPersistenceTests {
     fun `승인되지 않은 Category 문자열은 ORM 로딩에서 실패한다`() {
         val id =
             jdbcTemplate.queryForObject(
-                "INSERT INTO tb_training_program (title, started_at, ended_at, category) " +
-                    "VALUES ('t', 's', 'e', 'UNKNOWN') RETURNING id",
+                "INSERT INTO tb_program ($PROGRAM_COLUMNS) " +
+                    "VALUES ('TRAINING', 't', 's', 'e', 'UNKNOWN', gen_random_uuid(), 1, false, true, 'TRAINEE') RETURNING id",
                 Long::class.java,
             )!!
 
         assertThrows(RuntimeException::class.java) {
-            trainingProgramRepository.findById(id)
+            programRepository.findById(id)
         }
     }
 
     @Test
     fun `프로그램 저장은 저장되지 않은 Expo를 cascade persist하지 않는다`() {
         assertThrows(RuntimeException::class.java) {
-            trainingProgramRepository.saveAndFlush(trainingProgram(expo = expo()))
+            trainingProgramRepository.saveAndFlush(training(expo = expo()))
         }
         entityManager.clear()
 
@@ -608,6 +604,29 @@ class ExpoPersistenceTests {
                     standard["policy_json"] shouldBe null
                     training["policy_json"] shouldBe null
                     (standard["group_id"] != training["group_id"]) shouldBe true
+                    // V48: 일반은 같은 ID로, 연수는 일반의 마지막 ID 뒤 새 ID로 옮기고 옛 ID를 매핑 표에 남긴다. 옛 테이블은 그대로다.
+                    upgradeJdbc.queryForList(
+                        "SELECT p.id, p.program_type, p.category, p.title, m.legacy_id FROM preregister_upgrade.tb_program p " +
+                            "LEFT JOIN preregister_upgrade.tb_training_program_id_map m ON m.program_id = p.id ORDER BY p.id",
+                    ) shouldBe
+                        listOf(
+                            mapOf("id" to 42L, "program_type" to "STANDARD", "category" to null, "title" to "동일 제목", "legacy_id" to null),
+                            mapOf(
+                                "id" to 43L,
+                                "program_type" to "TRAINING",
+                                "category" to "ESSENTIAL",
+                                "title" to "동일 제목",
+                                "legacy_id" to 42L,
+                            ),
+                        )
+                    upgradeJdbc.queryForObject(
+                        "SELECT nextval(pg_get_serial_sequence('preregister_upgrade.tb_program', 'id'))",
+                        Long::class.java,
+                    ) shouldBe 44L
+                    upgradeJdbc.queryForObject(
+                        "SELECT nextval(pg_get_serial_sequence('preregister_upgrade.tb_training_program_id_map', 'legacy_id'))",
+                        Long::class.java,
+                    ) shouldBe 43L
                     connection.createStatement().use { statement ->
                         statement.executeQuery("SELECT title,application_person FROM tb_expo").use { result ->
                             result.next() shouldBe true
@@ -726,35 +745,24 @@ class ExpoPersistenceTests {
             yesterdayApplicationPerson = yesterdayApplicationPerson,
         )
 
-        private fun trainingProgram(
-            id: Long? = null,
+        private const val PROGRAM_COLUMNS =
+            "program_type, title, started_at, ended_at, category, group_id, revision, entry_time_check, records_leave, person_type"
+
+        private fun training(
             title: String = "필수",
             startedAt: String = "2026-09-22T09:00",
             endedAt: String = "2026-09-22T10:00",
             category: Category = Category.ESSENTIAL,
             expo: Expo?,
-        ) = TrainingProgram(
-            id = id,
-            title = title,
-            startedAt = startedAt,
-            endedAt = endedAt,
-            category = category,
-            expo = expo,
-        )
+        ) = trainingProgram(title = title, startedAt = startedAt, endedAt = endedAt, category = category, expo = expo)
 
-        private fun standardProgram(
+        private fun standard(
             id: Long? = null,
             title: String = "일반",
             startedAt: String = "2026-09-22T09:00",
             endedAt: String = "2026-09-22T10:00",
             expo: Expo?,
-        ) = StandardProgram(
-            id = id,
-            title = title,
-            startedAt = startedAt,
-            endedAt = endedAt,
-            expo = expo,
-        )
+        ) = standardProgram(id = id, title = title, startedAt = startedAt, endedAt = endedAt, expo = expo)
     }
 }
 

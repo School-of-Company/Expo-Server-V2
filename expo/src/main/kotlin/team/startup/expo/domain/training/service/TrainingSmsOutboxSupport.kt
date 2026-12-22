@@ -5,7 +5,8 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.repository.ProgramChangeRepository
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.domain.training.repository.TrainingSmsOutboxRepository
 import team.startup.expo.domain.training.repository.TrainingSmsOutboxRepository.OperationRow
 import team.startup.expo.domain.training.repository.TrainingSmsOutboxRepository.Publication
@@ -27,7 +28,7 @@ enum class HoldReason {
 class TrainingSmsOutboxSupport(
     private val outbox: TrainingSmsOutboxRepository,
     private val expos: ExpoRepository,
-    private val trainings: TrainingProgramRepository,
+    private val programs: ProgramRepository,
     private val changes: ProgramChangeRepository,
     private val transactions: TransactionTemplate,
     private val mapper: ObjectMapper,
@@ -43,11 +44,16 @@ class TrainingSmsOutboxSupport(
                     expos.lockTrainingApplication(command.trainee.expoId)
                         ?: throw ExpectedException(HttpStatus.NOT_FOUND, "박람회를 찾지 못 했습니다.")
                 if (deleting) throw ExpectedException(HttpStatus.CONFLICT, "삭제 중인 박람회입니다.")
-                if (type == TrainingOperationType.REPLACE && trainings.existsByExpoIdAndPolicyJsonIsNotNull(command.trainee.expoId)) {
+                if (type == TrainingOperationType.REPLACE &&
+                    programs.existsByExpoIdAndTypeAndPolicyJsonIsNotNull(command.trainee.expoId, ProgramType.TRAINING)
+                ) {
                     throw ExpectedException(HttpStatus.CONFLICT, "정책이 설정된 프로그램은 기존 일괄 교체 신청을 사용할 수 없습니다.")
                 }
                 if (changes.existsById(command.trainee.expoId) ||
-                    (command.programs.isNotEmpty() && trainings.existsByIdInAndPolicyJsonIsNotNull(command.programs.map { it.id }))
+                    (
+                        command.programs.isNotEmpty() &&
+                            programs.findAllByLegacyIdIn(ProgramType.TRAINING, command.programs.map { it.id }).any { it.policyJson != null }
+                    )
                 ) {
                     throw ExpectedException(HttpStatus.CONFLICT, "정책이 설정됐거나 변경 중인 프로그램에는 기존 신청을 사용할 수 없습니다.")
                 }

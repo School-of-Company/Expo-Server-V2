@@ -19,12 +19,13 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.repository.ExpoRepository
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.standardProgram
+import team.startup.expo.support.trainingProgram
 import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
@@ -50,10 +51,11 @@ class ProgramAttendanceHttpContractTests {
     private lateinit var expos: ExpoRepository
 
     @Autowired
-    private lateinit var standardPrograms: StandardProgramRepository
+    private lateinit var programRepository: ProgramRepository
 
-    @Autowired
-    private lateinit var trainingPrograms: TrainingProgramRepository
+    private val standardPrograms by lazy { TypedProgramRepository(programRepository, ProgramType.STANDARD) }
+
+    private val trainingPrograms by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
 
     @Autowired
     private lateinit var mapper: ObjectMapper
@@ -82,13 +84,15 @@ class ProgramAttendanceHttpContractTests {
         attentionDrop = false
         remoteAttendances.clear()
         remoteAttendances.addAll(listOf("standard/1", "training/1", "standard/2"))
-        jdbc.execute("TRUNCATE TABLE tb_expo_image, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE")
+        jdbc.execute(
+            "TRUNCATE TABLE tb_expo_image, tb_training_program_id_map, tb_program, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE",
+        )
         val expo = expos.save(Expo(expoId, "박람회", "설명", "2026-09-24", "2026-09-25", "서울", null, "127", "37", 0, 0))
         standardPrograms.save(
-            StandardProgram(title = "일반", startedAt = "2026-09-24T09:00", endedAt = "2026-09-24T10:00", expo = expo),
+            standardProgram(title = "일반", startedAt = "2026-09-24T09:00", endedAt = "2026-09-24T10:00", expo = expo),
         )
         trainingPrograms.save(
-            TrainingProgram(
+            trainingProgram(
                 title = "연수",
                 startedAt = "2026-09-24T09:00",
                 endedAt = "2026-09-24T10:00",

@@ -13,8 +13,7 @@ import team.startup.expo.domain.expo.repository.ExpoEventOutboxRepository
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.repository.PreregisterSessionRepository
 import team.startup.expo.domain.expo.repository.ProgramChangeRepository
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.repository.ProgramRepository
 import tools.jackson.databind.ObjectMapper
 
 // 박람회·프로그램·사전등록 회차를 바꾼 트랜잭션이 커밋되기 직전에 바뀐 박람회의 전체 상태를 아웃박스에 쓴다(docs/expo-change-events.md).
@@ -23,8 +22,7 @@ import tools.jackson.databind.ObjectMapper
 class ExpoEventSupport(
     @Value("\${expo.events.enabled}") private val enabled: Boolean,
     private val expos: ExpoRepository,
-    private val standards: StandardProgramRepository,
-    private val trainings: TrainingProgramRepository,
+    private val programs: ProgramRepository,
     private val sessions: PreregisterSessionRepository,
     private val programChanges: ProgramChangeRepository,
     private val outbox: ExpoEventOutboxRepository,
@@ -77,8 +75,7 @@ class ExpoEventSupport(
             ExpoEventSnapshot
                 .of(
                     expo,
-                    standards.findByExpoIdOrderByIdAsc(expoId),
-                    trainings.findByExpoIdOrderByIdAsc(expoId),
+                    programs.findByExpoIdOrderByTypeAscIdAsc(expoId),
                     sessions.findAllByExpoIdOrderByStartedAtAscIdAsc(expoId),
                     mapper,
                     programChanges.findByIdOrNull(expoId)?.let { mapper.readValue(it.payloadJson, ProgramChangePayload::class.java) },

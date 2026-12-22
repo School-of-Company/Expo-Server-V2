@@ -5,12 +5,8 @@ import org.springframework.stereotype.Service
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.entity.ExpoMember
 import team.startup.expo.domain.expo.entity.ExpoMemberRole
-import team.startup.expo.domain.expo.presentation.dto.request.AdminChangeTargetType
-import team.startup.expo.domain.expo.presentation.dto.request.AdminChangeType
 import team.startup.expo.domain.expo.presentation.dto.request.CreateExpoRequest
 import team.startup.expo.domain.expo.presentation.dto.response.CreateExpoResponse
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
-import team.startup.expo.domain.expo.repository.AdminChangeHistoryRepository
 import team.startup.expo.domain.expo.repository.ExpoMemberRepository
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.service.AdminAccessSupport
@@ -20,10 +16,8 @@ import team.startup.expo.domain.expo.service.ExpoFeatureSupport
 import team.startup.expo.domain.expo.service.ProgramCategorySupport
 import team.startup.expo.domain.expo.service.ProgramPolicySupport
 import team.startup.expo.domain.image.service.AttachExpoImageService
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.standard.service.StandardProgramCreationSupport
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
-import team.startup.expo.domain.training.service.TrainingProgramCreationSupport
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.service.ProgramCreationSupport
 import team.startup.expo.global.common.id.ExpoIdGenerator
 import team.startup.expo.global.exception.ExpectedException
 
@@ -32,13 +26,9 @@ class CreateExpoServiceImpl(
     private val admins: AdminAccessSupport,
     private val expoRepository: ExpoRepository,
     private val policies: ProgramPolicySupport,
-    private val standardProgramRepository: StandardProgramRepository,
-    private val standardCreation: StandardProgramCreationSupport,
-    private val trainingProgramRepository: TrainingProgramRepository,
-    private val trainingCreation: TrainingProgramCreationSupport,
+    private val programCreationSupport: ProgramCreationSupport,
     private val expoIdGenerator: ExpoIdGenerator,
     private val attachExpoImageService: AttachExpoImageService,
-    private val history: AdminChangeHistoryRepository,
     private val members: ExpoMemberRepository,
     private val events: ExpoEventSupport,
     private val features: ExpoFeatureSupport,
@@ -78,58 +68,8 @@ class CreateExpoServiceImpl(
                     admins.currentAdminId() ?: throw ExpectedException(HttpStatus.UNAUTHORIZED, "인증이 필요합니다.")
                 members.saveAndFlush(ExpoMember(expo.id, creatorId, ExpoMemberRole.OWNER))
 
-                standardProgramRepository
-                    .saveAllAndFlush(
-                        request.addStandardProRequestDto.map { program ->
-                            val definition =
-                                policies.create(
-                                    expo.id,
-                                    ProgramType.STANDARD,
-                                    program.title,
-                                    program.startedAt.toString(),
-                                    program.endedAt.toString(),
-                                    null,
-                                    program.policy,
-                                    place = program.place,
-                                )
-                            standardCreation.toEntity(expo, definition)
-                        },
-                    ).forEach {
-                        history.record(
-                            expo.id,
-                            AdminChangeType.PROGRAM_CREATE,
-                            AdminChangeTargetType.STANDARD,
-                            requireNotNull(it.id),
-                            it.title,
-                            creatorId,
-                        )
-                    }
-                trainingProgramRepository
-                    .saveAllAndFlush(
-                        request.addTrainingProRequestDto.map { program ->
-                            val definition =
-                                policies.create(
-                                    expo.id,
-                                    ProgramType.TRAINING,
-                                    program.title,
-                                    program.startedAt.toString(),
-                                    program.endedAt.toString(),
-                                    program.category,
-                                    program.policy,
-                                    place = program.place,
-                                )
-                            trainingCreation.toEntity(expo, definition)
-                        },
-                    ).forEach {
-                        history.record(
-                            expo.id,
-                            AdminChangeType.PROGRAM_CREATE,
-                            AdminChangeTargetType.TRAINING,
-                            requireNotNull(it.id),
-                            it.title,
-                            creatorId,
-                        )
-                    }
+                programCreationSupport.save(expo, ProgramType.STANDARD, request.addStandardProRequestDto, creatorId)
+                programCreationSupport.save(expo, ProgramType.TRAINING, request.addTrainingProRequestDto, creatorId)
 
                 val uploadedBy =
                     admins.currentName() ?: throw ExpectedException(HttpStatus.UNAUTHORIZED, "인증이 필요합니다.")

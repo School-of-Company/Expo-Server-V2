@@ -34,9 +34,11 @@ import team.startup.expo.domain.expo.repository.ProgramChangeRepository
 import team.startup.expo.domain.expo.repository.ProgramSessionQueryRepository
 import team.startup.expo.domain.expo.service.AdminAuthorityClient
 import team.startup.expo.domain.expo.service.GetProgramSessionPageService
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.global.client.AdminUserClient
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
 import team.startup.expo.support.feignClient
 import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
@@ -80,7 +82,10 @@ class AdminExpoAccessPostgresHttpTests {
 
     @Autowired private lateinit var programChanges: ProgramChangeRepository
 
-    @Autowired private lateinit var trainingPrograms: TrainingProgramRepository
+    @Autowired
+    private lateinit var programRepository: ProgramRepository
+
+    private val trainingPrograms by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
     private val http = HttpClient.newHttpClient()
 
     @BeforeEach
@@ -94,21 +99,33 @@ class AdminExpoAccessPostgresHttpTests {
         listOf(EXPO, OTHER).forEach {
             expos.save(Expo(it, "expo", "description", "2026-10-12", "2026-10-13", "place", null, "1", "2", 0, 0))
         }
-        listOf("standard", "training").forEach { type ->
-            val categoryColumn = if (type == "training") ",category" else ""
-            val categoryValue = if (type == "training") ",'ESSENTIAL'" else ""
-            jdbc.update(
-                "INSERT INTO tb_${type}_program(id,title,started_at,ended_at,expo_id,group_id,revision$categoryColumn) " +
-                    "VALUES (1,'session','2026-10-13 09:00','2026-10-13 10:00',?,?,1$categoryValue)",
-                EXPO,
-                if (type == "training") TRAINING_GROUP else GROUP,
-            )
-            jdbc.update(
-                "INSERT INTO tb_${type}_program(id,title,started_at,ended_at,expo_id,group_id,revision$categoryColumn) " +
-                    "VALUES (2,'other','2026-10-13 09:00','2026-10-13 10:00',?,?,1$categoryValue)",
-                OTHER,
-                UUID.randomUUID(),
-            )
+        // 일반 ID 1·2와 연수 옛 ID 1·2. 연수의 tb_program ID는 1001·1002다.
+        listOf("STANDARD", "TRAINING").forEach { type ->
+            val training = type == "TRAINING"
+            listOf(Triple(1L, "session", EXPO), Triple(2L, "other", OTHER)).forEach { (legacyId, title, expoId) ->
+                val id = if (training) legacyId + 1000 else legacyId
+                val group =
+                    if (expoId == OTHER) {
+                        UUID.randomUUID()
+                    } else if (training) {
+                        TRAINING_GROUP
+                    } else {
+                        GROUP
+                    }
+                jdbc.update(
+                    "INSERT INTO tb_program(id,program_type,title,started_at,ended_at,category,expo_id,group_id,revision," +
+                        "entry_time_check,records_leave,person_type) VALUES (?,?,?,'2026-10-13 09:00','2026-10-13 10:00',?,?,?,1,?,true,?)",
+                    id,
+                    type,
+                    title,
+                    if (training) "ESSENTIAL" else null,
+                    expoId,
+                    group,
+                    !training,
+                    if (training) "TRAINEE" else "PARTICIPANT",
+                )
+                if (training) jdbc.update("INSERT INTO tb_training_program_id_map(program_id,legacy_id) VALUES (?,?)", id, legacyId)
+            }
         }
     }
 
@@ -284,7 +301,7 @@ class AdminExpoAccessPostgresHttpTests {
     @Test
     fun `definition changes invalidate later pages and deleted sessions cannot be selected`() {
         val version = mapper.readTree(request(supply).body()).get("definitionVersion").asString()
-        jdbc.update("UPDATE tb_training_program SET title='changed', revision=2 WHERE expo_id=?", EXPO)
+        jdbc.update("UPDATE tb_program SET title='changed', revision=2 WHERE program_type = 'TRAINING' AND expo_id = ?", EXPO)
         request("$supply?page=1&size=1&definitionVersion=$version").statusCode() shouldBe 409
         val current = mapper.readTree(request("$supply?programType=TRAINING&programId=1").body())
         current.get("items")[0].get("revision").asLong() shouldBe 2L
@@ -300,11 +317,11 @@ class AdminExpoAccessPostgresHttpTests {
         programChanges.save(ProgramChange(EXPO, UUID.randomUUID(), "[]", "{}"))
         request(supply).statusCode() shouldBe 503
         programChanges.deleteById(EXPO)
-        jdbc.execute("ALTER TABLE tb_standard_program RENAME TO test_unavailable_program")
+        jdbc.execute("ALTER TABLE tb_program RENAME TO test_unavailable_program")
         try {
             request(supply).statusCode() shouldBe 503
         } finally {
-            jdbc.execute("ALTER TABLE test_unavailable_program RENAME TO tb_standard_program")
+            jdbc.execute("ALTER TABLE test_unavailable_program RENAME TO tb_program")
         }
         jdbc.execute("ALTER TABLE tb_expo RENAME TO test_unavailable_expo")
         try {
@@ -317,8 +334,10 @@ class AdminExpoAccessPostgresHttpTests {
     @Test
     fun `page limit is applied by database and enrollment policy version is preserved`() {
         jdbc.update(
-            "INSERT INTO tb_standard_program(id,title,started_at,ended_at,expo_id,group_id,revision) " +
-                "SELECT n,'session','2026-10-13 09:00','2026-10-13 10:00',?,gen_random_uuid(),1 FROM generate_series(3,102) n",
+            "INSERT INTO tb_program(id,program_type,title,started_at,ended_at,expo_id,group_id,revision," +
+                "entry_time_check,records_leave,person_type) " +
+                "SELECT n,'STANDARD','session','2026-10-13 09:00','2026-10-13 10:00',?,gen_random_uuid(),1,true,true,'PARTICIPANT' " +
+                "FROM generate_series(3,102) n",
             EXPO,
         )
         val policy =
@@ -327,7 +346,10 @@ class AdminExpoAccessPostgresHttpTests {
              "applicationStartedAt":"2026-10-11T00:00:00Z","applicationEndedAt":"2026-10-12T00:00:00Z",
              "cancelEndedAt":"2026-10-12T00:00:00Z","promotionEndedAt":"2026-10-12T00:00:00Z","closed":true}
             """.trimIndent()
-        jdbc.update("UPDATE tb_training_program SET policy_json=?,revision=3 WHERE id=1", policy)
+        jdbc.update(
+            "UPDATE tb_program SET policy_json=?,revision=3 WHERE id = (SELECT program_id FROM tb_training_program_id_map WHERE legacy_id = 1)",
+            policy,
+        )
         val page = mapper.readTree(request(supply).body())
         page.get("items").size() shouldBe 100
         page.get("totalElements").asLong() shouldBe 102L
@@ -433,7 +455,7 @@ class AdminExpoAccessPostgresHttpTests {
             val version = programs.version(EXPO)
             CompletableFuture
                 .runAsync {
-                    jdbc.update("UPDATE tb_standard_program SET title='concurrent',revision=2 WHERE expo_id=?", EXPO)
+                    jdbc.update("UPDATE tb_program SET title='concurrent',revision=2 WHERE program_type = 'STANDARD' AND expo_id = ?", EXPO)
                 }.get(5, TimeUnit.SECONDS)
             val result = pages.execute(EXPO, ProgramSessionPageRequest())
             result.definitionVersion shouldBe version
