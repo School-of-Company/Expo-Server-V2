@@ -25,7 +25,7 @@
 | Loki 라벨 | Grafana Explore에서 `{level=~".+"}` | 로그가 나옴 |
 
 - 하루 요청 수는 `sum(increase(http_server_requests_seconds_count[1d]))`로 봅니다. Gateway는 `gateway_http_requests_total`입니다.
-- 적용 하루 뒤 `docker system df -v | grep tempo-data` 값에 30을 곱해 다시 봅니다. 모자라면 `TRACING_SAMPLING_PROBABILITY`나 `block_retention`을 낮춥니다.
+- 적용 하루 뒤 `docker system df -v | grep tempo-data` 값에 30을 곱해 다시 봅니다. 모자라면 gateway의 `TRACING_SAMPLING_PROBABILITY`나 `block_retention`을 낮춥니다.
 - 네트워크 이름이 다르면 `.env`에 `MONITORING_NETWORK`를 둡니다. Alloy가 컨테이너가 아니면 Tempo 4317을 `127.0.0.1:14317:4317`로 열고 `alloy-traces.alloy`의 `tempo:4317`을 바꿉니다.
 - Loki 라벨이 `level`이 아니면 `datasource-tempo.yml`의 `query`와 대시보드 패널 1의 선택자를 바꿉니다.
 
@@ -59,7 +59,7 @@
 5. Dashboards → New → Import에서 `grafana/dashboard-trace.json`을 가져옵니다. 대시보드 상단에서 Loki·Prometheus 데이터소스를 고릅니다.
    - 패널 1은 traceId 칸에 값을 넣으면 그 요청이 지나간 모든 서비스의 로그를 시간순으로 보여 줍니다. 로그의 traceId 링크를 누르면 Tempo trace가 열립니다.
    - 패널 2는 대시보드 기간 동안의 Kafka 이벤트 발행 수를 서비스·토픽·결과별로 보여 줍니다.
-6. 서비스를 연결합니다(아래 규약). 한 서비스부터 켭니다. Explore → Tempo에서 `{resource.service.name="<Eureka 앱 이름>"}`으로 trace가 나오는지 봅니다.
+6. 서비스를 연결합니다(아래 규약). gateway부터 켭니다. Explore → Tempo에서 `{resource.service.name="<Eureka 앱 이름>"}`으로 trace가 나오는지 봅니다.
 
 ## 서비스 연결 규약
 
@@ -68,7 +68,7 @@
 | 항목 | 값 |
 | --- | --- |
 | `OTLP_TRACING_ENDPOINT` | Alloy OTLP/HTTP의 전체 URL. 예: `http://<alloy-host>:4318/v1/traces`. 비어 있으면 span을 내보내지 않습니다. `traceparent` 전파와 로그의 `traceId`는 그대로 동작합니다. |
-| `TRACING_SAMPLING_PROBABILITY` | 0.0~1.0. 기본값 1.0(전부 보냄). |
+| `TRACING_SAMPLING_PROBABILITY` | 0.0~1.0. 기본값 1.0(전부 보냄). 비율은 gateway에서 정합니다. 하위 서비스는 부모의 sampled 값을 따르므로, 하위 서비스의 값은 gateway를 거치지 않은 trace(스케줄러, Kafka 소비 등)에만 적용됩니다. gateway는 export가 꺼져 있어도 하위 서비스에 sampled로 보냅니다. |
 | `service.name` | Eureka 앱 이름(`spring.application.name`, Nest는 Eureka에 등록하는 앱 이름). 로그의 `service` 키와 같은 값입니다. |
 
 - Kafka 이벤트 발행 수는 trace가 아니라 Prometheus 카운터 `kafka_events_published_total`에서 셉니다. 태그는 `topic`과 `result`(`success`|`failure`)입니다. trace는 요청 한 건의 구간별 시간을 보여 줍니다.

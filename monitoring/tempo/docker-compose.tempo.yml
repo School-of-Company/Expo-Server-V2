@@ -23,6 +23,8 @@ services:
     networks:
       monitoring:
     restart: unless-stopped
+    # Keeps a Tempo spike from taking memory from Loki and the services on the same host.
+    mem_limit: 1g
 
 volumes:
   tempo-data:

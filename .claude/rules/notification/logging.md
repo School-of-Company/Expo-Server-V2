@@ -34,6 +34,6 @@ The Expo log standard, shared by every service (Spring and Nest) so the shared L
 - Span export: when `OTLP_TRACING_ENDPOINT` holds an http(s) URL ending in `/v1/traces`, the OTel SDK starts before the app loads
   and exports request spans over OTLP to Alloy, which forwards them to Tempo. Empty or unset means no export, so the variable
   is optional. `TRACING_SAMPLING_PROBABILITY` (default `1.0`) sets a parent-based ratio sampler. The logged `traceId` must equal
-  the exported trace id. `/metrics` and `/health` make no spans. Server setup: `monitoring/tempo/README.md`.
+  the exported trace id. `/metrics` makes no spans. Server setup: `monitoring/tempo/README.md`.
 - Kafka publish count: wrap each produce in `MetricsProvider.countPublish(topic, fn)` so `kafka_events_published_total`
   records `topic` and `result` (`success` or `failure`). Add no `service` label; the Eureka scrape adds it. DLQ produces are counted too.
