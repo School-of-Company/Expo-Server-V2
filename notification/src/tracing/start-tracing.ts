@@ -1,5 +1,8 @@
+import { Logger } from '@nestjs/common';
 import {
   context,
+  diag,
+  DiagLogLevel,
   propagation,
   type Span,
   trace,
@@ -56,6 +59,18 @@ export function startTracing(
   if (config.endpoint === undefined) {
     return undefined;
   }
+  // 연결하지 않으면 수집기가 죽어 있어도 전송 실패가 로그에 남지 않는다.
+  const log = new Logger('OpenTelemetry');
+  diag.setLogger(
+    {
+      error: (message, ...args) => log.error(message, ...args),
+      warn: (message, ...args) => log.warn(message, ...args),
+      info: (message, ...args) => log.log(message, ...args),
+      debug: (message, ...args) => log.debug(message, ...args),
+      verbose: (message, ...args) => log.verbose(message, ...args),
+    },
+    DiagLogLevel.WARN,
+  );
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ 'service.name': serviceName }),
     sampler: new ParentBasedSampler({
