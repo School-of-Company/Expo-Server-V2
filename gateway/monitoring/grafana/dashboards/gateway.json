@@ -867,7 +867,7 @@
     {
       "id": 18,
       "type": "timeseries",
-      "title": "Eureka (per-request lookup p95, failures, poll failures)",
+      "title": "Eureka (request-path lookup p95, failures, poll failures)",
       "description": "",
       "datasource": {
         "type": "prometheus",
