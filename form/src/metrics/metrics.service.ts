@@ -126,10 +126,12 @@ export class MetricsService {
       this.kafkaPublished.inc({ topic, result: 'success' }, ok);
     }
 
-    if (failed > 0) {
-      this.publishes.inc({ outbox, result: 'error' }, failed);
-      this.kafkaPublished.inc({ topic, result: 'failure' }, failed);
+    if (failed <= 0) {
+      return;
     }
+
+    this.publishes.inc({ outbox, result: 'error' }, failed);
+    this.kafkaPublished.inc({ topic, result: 'failure' }, failed);
   }
 
   recordConsumerSkipped(reason: 'unparsable' | 'unknown_status'): void {
