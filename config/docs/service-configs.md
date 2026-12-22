@@ -272,6 +272,9 @@ spring:
   호출해 `Origin`이 없고, Expo-Web은 Gateway를 부르지 않는다. 확정된 프론트 origin도 없다. `cors`를 넣으면
   목록 밖 `Origin`의 쓰기가 403이 되므로, 브라우저 직접 호출을 도입할 때 정확한 origin 목록과 함께 넣는다(dev
   `/docs` Try-it-out을 쓰면 Gateway 자신의 origin도 넣는다).
+- 스태프 토큰 발급(#23): 세 프로필 모두 `/staff-auth`를 `expo-user-server`로 라우팅하고 `POST /staff-auth`만 연다.
+  스태프는 토큰이 없는 상태로 부르며 링크 비밀값은 User 서버가 검증한다. 다른 메서드와 하위 경로는 계속 JWT 검사를
+  거친다. 전용 제한은 없고 기본 IP 제한(60초 500건)만 걸린다. Config 반영 후 Gateway 재시작이 필요하다.
 - 신청화면 방문 기록(#101): 세 프로필 모두 `POST /application/expos/{expoId}/page-views`를 연다. Expo-Client
   `PageViewTracker`가 `/api/server` 프록시로 토큰 없이 보내고, 신청 서버 `InternalSecurityConfig`가 이 POST만 로그인·CSRF
   없이 연다. 본문은 `visitorId`(UUID)뿐이고 서버는 행사·날짜로 salt한 해시만 저장하며 행사 존재는 확인하지 않는다. 허위
