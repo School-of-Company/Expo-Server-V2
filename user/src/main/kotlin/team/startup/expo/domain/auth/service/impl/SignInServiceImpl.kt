@@ -3,7 +3,6 @@ package team.startup.expo.domain.auth.service.impl
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 import team.startup.expo.domain.auth.presentation.dto.request.SignInReqDto
 import team.startup.expo.domain.auth.presentation.dto.response.TokenResDto
 import team.startup.expo.domain.auth.service.SignInAttemptLimiter
@@ -23,7 +22,7 @@ class SignInServiceImpl(
     // 닉네임이 없을 때도 같은 비용으로 비밀번호를 비교하려고 쓰는 해시다. 어떤 비밀번호와도 맞지 않는다
     private val unknownNicknameHash by lazy { requireNotNull(passwordEncoder.encode(UUID.randomUUID().toString())) }
 
-    @Transactional(readOnly = true)
+    // 트랜잭션을 두지 않는다. 조회는 repository 트랜잭션에서 끝나 BCrypt 비교 동안 DB 커넥션을 쥐지 않는다. Admin에는 지연 로딩 필드가 없다
     override fun execute(reqDto: SignInReqDto): TokenResDto {
         // 비밀번호를 비교하기 전에 시도를 먼저 차감해, 동시 요청이 몰려도 한도만큼만 비교한다. 실패는 이미 반영되어 있다
         signInAttemptLimiter.acquire(reqDto.nickname)
