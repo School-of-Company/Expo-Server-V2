@@ -38,6 +38,17 @@ describe('buildParticipantReport', () => {
     expect(added(4)).toBe('+0');
     expect(added(8)).toBe('-4');
   });
+
+  it('어제 스냅샷이 없으면 어제 인원과 증감을 0으로 계산하지 않고 "기록 없음"으로 표시한다', () => {
+    const { fields } = buildParticipantReport(
+      { ...stat, yesterdayConfirmed: null },
+      'd',
+    );
+
+    expect(fields[1].value).toBe('기록 없음');
+    expect(fields[2].value).toBe('4');
+    expect(fields[3].value).toBe('기록 없음');
+  });
 });
 
 describe('reportSignature', () => {
