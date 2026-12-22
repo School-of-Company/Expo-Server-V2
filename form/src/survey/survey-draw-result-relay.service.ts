@@ -68,22 +68,17 @@ export class SurveyDrawResultRelayService
       this.logger,
       '이전 당첨 결과 발행이 끝나지 않아 건너뜁니다.',
       async (metrics) => {
-        let published = 0;
         const { maxRetryCount } = this;
         const failures = await this.store.relayUnpublished(
           BATCH_SIZE,
           maxRetryCount,
           async (drawResult) => {
             await this.publishOne(drawResult);
-            published += 1;
+            // 발행 직후에 센다. 이어지는 DB 갱신이 던져도 이미 나간 건이 지표에서 빠지지 않는다.
+            metrics?.recordPublished('draw', this.topic, 1, 0);
           },
         );
-        metrics?.recordPublished(
-          'draw',
-          this.topic,
-          published,
-          failures.length,
-        );
+        metrics?.recordPublished('draw', this.topic, 0, failures.length);
 
         for (const { result: failed, error, retryCount } of failures) {
           // 발행 실패는 실패 횟수만 올라가 다음 주기에 다시 시도된다. 전화번호는 개인정보라 로그에 담지 않는다.
