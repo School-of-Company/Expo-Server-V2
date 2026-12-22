@@ -76,7 +76,12 @@ export class SurveyDrawResultRelayService
             published += 1;
           },
         );
-        metrics?.recordPublished('draw', published, failures.length);
+        metrics?.recordPublished(
+          'draw',
+          this.topic,
+          published,
+          failures.length,
+        );
 
         for (const { result: failed, error, retryCount } of failures) {
           // 발행 실패는 실패 횟수만 올라가 다음 주기에 다시 시도된다. 전화번호는 개인정보라 로그에 담지 않는다.

@@ -93,7 +93,12 @@ export class SurveyAnswerRelayService implements OnModuleInit, OnModuleDestroy {
         const failures = await this.drain((count) => {
           published += count;
         });
-        metrics?.recordPublished('answer', published, failures.length);
+        metrics?.recordPublished(
+          'answer',
+          this.config.getOrThrow<string>('KAFKA_SURVEY_ANSWER_SUBMIT_TOPIC'),
+          published,
+          failures.length,
+        );
 
         for (const { submission, error } of failures) {
           // 일시 실패는 store가 잡기 전 상태로 되돌려 다음 주기에 그대로 다시 잡힌다(RECEIVED는 계속 RECEIVED,

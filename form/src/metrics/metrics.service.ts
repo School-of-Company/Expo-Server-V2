@@ -68,10 +68,19 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  // Expo-Monitoring 런북이 이 이름을 본다. 서비스 공통 이름(kafkaPublished)과 같은 곳에서 함께 센다.
   private readonly publishes = new Counter({
     name: 'form_outbox_publish_total',
     help: '아웃박스 건 발행 결과',
     labelNames: ['outbox', 'result'],
+    registers: [this.registry],
+  });
+
+  // 서비스 공통 Kafka 발행 지표. `service` 라벨은 Prometheus가 Eureka 수집 대상에서 붙이므로 넣지 않는다.
+  private readonly kafkaPublished = new Counter({
+    name: 'kafka_events_published_total',
+    help: 'Kafka 발행 결과(토픽별 success·failure)',
+    labelNames: ['topic', 'result'],
     registers: [this.registry],
   });
 
@@ -106,13 +115,20 @@ export class MetricsService {
     }
   }
 
-  recordPublished(outbox: OutboxName, ok: number, failed: number): void {
+  recordPublished(
+    outbox: OutboxName,
+    topic: string,
+    ok: number,
+    failed: number,
+  ): void {
     if (ok > 0) {
       this.publishes.inc({ outbox, result: 'ok' }, ok);
+      this.kafkaPublished.inc({ topic, result: 'success' }, ok);
     }
 
     if (failed > 0) {
       this.publishes.inc({ outbox, result: 'error' }, failed);
+      this.kafkaPublished.inc({ topic, result: 'failure' }, failed);
     }
   }
 

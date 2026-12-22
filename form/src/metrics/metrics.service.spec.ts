@@ -49,8 +49,8 @@ describe('MetricsService', () => {
     const metrics = new MetricsService();
     metrics.recordRelayRun('answer', 'ok', 0.4);
     metrics.recordRelayRun('draw', 'skipped');
-    metrics.recordPublished('answer', 3, 1);
-    metrics.recordPublished('draw', 0, 0);
+    metrics.recordPublished('answer', 'survey.answer.submit', 3, 1);
+    metrics.recordPublished('draw', 'sms.requested', 0, 0);
     metrics.recordConsumerSkipped('unparsable');
 
     const body = await metrics.render();
@@ -70,8 +70,16 @@ describe('MetricsService', () => {
     expect(body).toContain(
       'form_outbox_publish_total{outbox="answer",result="error"} 1',
     );
+    // 기존 이름과 같은 값을 서비스 공통 이름(topic·result 라벨만)으로도 센다.
+    expect(body).toContain(
+      'kafka_events_published_total{topic="survey.answer.submit",result="success"} 3',
+    );
+    expect(body).toContain(
+      'kafka_events_published_total{topic="survey.answer.submit",result="failure"} 1',
+    );
     // 0건은 시계열을 만들지 않는다.
     expect(body).not.toContain('form_outbox_publish_total{outbox="draw"');
+    expect(body).not.toContain('topic="sms.requested"');
     expect(body).toContain(
       'form_result_consumer_skipped_total{reason="unparsable"} 1',
     );
