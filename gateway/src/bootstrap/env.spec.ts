@@ -4,6 +4,7 @@ import {
   readMetricsBind,
   readMetricsEnabled,
   readLogEnv,
+  readTracingEnv,
 } from './env';
 
 describe('readMetricsEnabled', () => {
@@ -153,4 +154,54 @@ describe('readLogEnv', () => {
     process.env.LOG_LEVEL = 'loud';
     expect(readLogEnv('/d').level).toBe('info');
   });
+});
+
+describe('readTracingEnv', () => {
+  const originalEnv = { ...process.env };
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  it('turns export off and samples everything when unset', () => {
+    delete process.env.OTLP_TRACING_ENDPOINT;
+    delete process.env.TRACING_SAMPLING_PROBABILITY;
+    expect(readTracingEnv()).toEqual({
+      endpoint: undefined,
+      samplingProbability: 1,
+    });
+  });
+
+  it.each(['', '  '])('treats an empty value as unset (%j)', (value) => {
+    process.env.OTLP_TRACING_ENDPOINT = value;
+    process.env.TRACING_SAMPLING_PROBABILITY = value;
+    expect(readTracingEnv()).toEqual({
+      endpoint: undefined,
+      samplingProbability: 1,
+    });
+  });
+
+  it('reads the endpoint and the sampling probability', () => {
+    process.env.OTLP_TRACING_ENDPOINT = ' http://alloy:4318/v1/traces ';
+    process.env.TRACING_SAMPLING_PROBABILITY = '0.25';
+    expect(readTracingEnv()).toEqual({
+      endpoint: 'http://alloy:4318/v1/traces',
+      samplingProbability: 0.25,
+    });
+  });
+
+  it.each(['alloy:4318', 'not a url', 'ftp://alloy/v1/traces'])(
+    'rejects an endpoint that is not an http(s) URL (%j)',
+    (value) => {
+      process.env.OTLP_TRACING_ENDPOINT = value;
+      expect(readTracingEnv).toThrow(/OTLP_TRACING_ENDPOINT/);
+    },
+  );
+
+  it.each(['-0.1', '1.5', 'half'])(
+    'rejects a sampling probability outside 0 to 1 (%j)',
+    (value) => {
+      process.env.TRACING_SAMPLING_PROBABILITY = value;
+      expect(readTracingEnv).toThrow(/TRACING_SAMPLING_PROBABILITY/);
+    },
+  );
 });
