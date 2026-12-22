@@ -7,9 +7,11 @@ import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import org.springframework.http.HttpStatus
+import team.startup.expo.global.client.EntryScanBudget
 import team.startup.expo.global.client.expo.PreregisterSessionResDto
 import team.startup.expo.global.config.PreregisterSessionCacheProperties
 import team.startup.expo.global.exception.ExpectedException
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
@@ -187,6 +189,43 @@ class PreregisterSessionCacheSpec : BehaviorSpec() {
                     pending.get(5, TimeUnit.SECONDS) shouldBe session
                     slow.shutdown()
                 }
+            }
+            `when`("시간 예산이 있는 입장 스캔이 같은 키를 기다리면(#45)") {
+                then("남은 예산까지만 기다리고 503이며, 진행 중인 호출은 그대로 끝난다") {
+                    val e =
+                        shouldThrow<ExpectedException> {
+                            EntryScanBudget.within(Duration.ofMillis(50)) { cache.get("expo-1", 1) { load() } }
+                        }
+                    e.status shouldBe HttpStatus.SERVICE_UNAVAILABLE
+                    e.message shouldBe "박람회 서비스를 잠시 사용할 수 없습니다."
+                    calls.get() shouldBe 0
+                    release.countDown()
+                    pending.get(5, TimeUnit.SECONDS) shouldBe session
+                    slow.shutdown()
+                }
+            }
+        }
+
+        given("남은 예산이 짧아 호출 제한 시간이 줄어든 입장 스캔이 회차를 읽는 동안(#45)") {
+            val other = Executors.newSingleThreadExecutor()
+            then("다른 스캔은 그 호출을 기다리지 않고 자기 제한 시간으로 부른다") {
+                shouldThrow<IllegalStateException> {
+                    EntryScanBudget.within(Duration.ofSeconds(1)) {
+                        cache.get("expo-1", 1) {
+                            other.submit<PreregisterSessionResDto> { cache.get("expo-1", 1) { load() } }.get(5, TimeUnit.SECONDS) shouldBe
+                                session
+                            error("budget exhausted")
+                        }
+                    }
+                }
+                calls.get() shouldBe 1
+                other.shutdown()
+            }
+            then("이미 기억한 값은 예산이 끝났어도 쓴다") {
+                cache.get("expo-1", 1) { load() }
+                EntryScanBudget.within(Duration.ZERO) { cache.get("expo-1", 1) { load() } } shouldBe session
+                calls.get() shouldBe 1
+                other.shutdown()
             }
         }
     }

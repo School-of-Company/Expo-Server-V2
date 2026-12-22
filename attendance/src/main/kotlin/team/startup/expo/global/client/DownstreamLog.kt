@@ -25,6 +25,10 @@ internal fun logDownstreamFailure(
         logger.debug("{} 서비스 호출 차단: 회로가 열려 있어 호출하지 않았다", service)
         return
     }
+    if (cause is EntryScanBudgetExhausted) {
+        logger.warn("Skipped a downstream call because the entry scan time budget ran out: service={}", service)
+        return
+    }
     val details = StringBuilder("exception=").append(cause.javaClass.simpleName)
     if (cause is FeignException && cause.status() > 0) details.append(" status=").append(cause.status())
     feignMethod(cause)?.let { details.append(" call=").append(it) }
