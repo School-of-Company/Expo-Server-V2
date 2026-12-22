@@ -16,6 +16,8 @@ import type {
   Kafka,
   KafkaMessage,
 } from 'kafkajs';
+import { setMetricsRuntime } from '../metrics/metrics-runtime.js';
+import { MetricsService } from '../metrics/metrics.service.js';
 import {
   APPLY_MAX_ATTEMPTS,
   ExpoChangedConsumer,
@@ -97,6 +99,7 @@ describe('ExpoChangedConsumer', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    setMetricsRuntime(undefined);
   });
 
   it('기본 토픽과 기존 그룹 이름 규칙으로 구독한다', () => {
@@ -219,5 +222,27 @@ describe('ExpoChangedConsumer', () => {
     producer.send.mockRejectedValue(new Error('broker down'));
 
     await expect(deliver('not-json')).rejects.toThrow('broker down');
+  });
+
+  it('DLT 전송 성공을 공통 발행 지표에 DLT 토픽의 success로 센다', async () => {
+    const metrics = new MetricsService();
+    setMetricsRuntime({ service: metrics });
+
+    await deliver('not-json');
+
+    expect(await metrics.render()).toContain(
+      'kafka_events_published_total{topic="expo.expo.changed.dlt",result="success"} 1',
+    );
+  });
+
+  it('DLT 전송 실패를 공통 발행 지표에 failure로 세고 오류는 그대로 던진다', async () => {
+    const metrics = new MetricsService();
+    setMetricsRuntime({ service: metrics });
+    producer.send.mockRejectedValue(new Error('broker down'));
+
+    await expect(deliver('not-json')).rejects.toThrow('broker down');
+    expect(await metrics.render()).toContain(
+      'kafka_events_published_total{topic="expo.expo.changed.dlt",result="failure"} 1',
+    );
   });
 });

@@ -134,6 +134,11 @@ export class MetricsService {
     this.kafkaPublished.inc({ topic, result: 'failure' }, failed);
   }
 
+  /** 아웃박스 밖에서 보내는 한 건(DLT 등)의 발행 결과를 공통 지표로만 센다. */
+  recordKafkaPublish(topic: string, ok: boolean): void {
+    this.kafkaPublished.inc({ topic, result: ok ? 'success' : 'failure' });
+  }
+
   recordConsumerSkipped(reason: 'unparsable' | 'unknown_status'): void {
     this.consumerSkipped.inc({ reason });
   }
