@@ -148,8 +148,7 @@ describe('buildAnswerSchema', () => {
     it.each([
       ['이름이 비면', { ...person(1), name: '  ' }],
       ['구분이 빠지면', { ...person(1), occupation: undefined }],
-      ['구분이 비면', { ...person(1), occupation: '  ' }],
-      ['구분이 30자를 넘으면', { ...person(1), occupation: '가'.repeat(31) }],
+      ['모르는 구분이면', { ...person(1), occupation: 'ALIEN' }],
       ['지역이 빠지면', { ...person(1), region: undefined }],
       ['모르는 지역이면', { ...person(1), region: '서울' }],
       ['이름이 10자를 넘으면', { ...person(1), name: '가'.repeat(11) }],
@@ -187,7 +186,6 @@ describe('buildAnswerSchema', () => {
       'SCHOOL_STAFF',
       'PARENT',
       'GENERAL',
-      '바이어',
     ])('소속이 필요 없는 구분(%s)은 소속 없이 받는다', (occupation) => {
       const schema = buildAnswerSchema([companionQuestion]);
       const companion = { ...person(1), occupation, school: undefined };
