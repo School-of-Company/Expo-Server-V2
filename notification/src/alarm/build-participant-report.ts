@@ -2,10 +2,12 @@ import { ExpoApplicantCount } from './applicant-count.provider';
 import { DiscordEmbed } from './discord.provider';
 
 export interface ExpoStat extends ExpoApplicantCount {
-  yesterdayConfirmed: number;
+  /** 어제 스냅샷이 없으면 null이다. */
+  yesterdayConfirmed: number | null;
 }
 
 const REPORT_DESCRIPTION = '박람회별 등록 인원 로그';
+const NO_RECORD = '기록 없음';
 const EMBED_COLOR_RED = 16711680;
 
 const signed = (value: number) => (value >= 0 ? `+${value}` : String(value));
@@ -25,11 +27,17 @@ export function buildParticipantReport(
     color: EMBED_COLOR_RED,
     fields: [
       { name: '박람회 이름', value: stat.title },
-      { name: '어제 박람회 등록 인원', value: String(stat.yesterdayConfirmed) },
+      {
+        name: '어제 박람회 등록 인원',
+        value: String(stat.yesterdayConfirmed ?? NO_RECORD),
+      },
       { name: `${today} 박람회 등록 인원`, value: String(stat.confirmed) },
       {
         name: '추가 등록 인원',
-        value: signed(stat.confirmed - stat.yesterdayConfirmed),
+        value:
+          stat.yesterdayConfirmed === null
+            ? NO_RECORD
+            : signed(stat.confirmed - stat.yesterdayConfirmed),
       },
       { name: '대기 인원', value: String(stat.waiting) },
       ...stat.sessions.map((session) => ({
