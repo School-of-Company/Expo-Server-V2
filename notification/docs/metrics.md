@@ -20,6 +20,11 @@ Express 라우트 템플릿(`/internal/promotion-notifications/:eventId`)이며 
 나머지는 `OTHER`입니다. 응답 완료 시 계측하여 인증 거부, 입력 검증 실패, 404와 500을 포함합니다.
 원문 URL, 쿼리, 사용자 ID, 전화번호, 토큰은 라벨에 사용하지 않습니다.
 
+`kafka_events_published_total` Counter는 Kafka 발행 한 번마다 `topic`(설정된 토픽 이름)과
+`result`(`success`|`failure`)로 셉니다. 대상은 QR 문자 발송 완료(`qrSmsSent`), 문자 이벤트 DLQ(`smsDeadLetter`),
+박람회 변경 DLQ(`expoProjection.deadLetterTopic`) 발행입니다. `service` 라벨은 Prometheus가 Eureka 수집 대상에서
+붙이므로 여기서 넣지 않습니다.
+
 Gateway `LATENCY_BUCKETS`와 동일한 초 단위 경계를 사용합니다:
 `0.0005, 0.001, 0.0025, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04,
 0.05, 0.06, 0.075, 0.1, 0.15, 0.25, 0.5, 1, 2.5, 5, 10` 및 `+Inf`.

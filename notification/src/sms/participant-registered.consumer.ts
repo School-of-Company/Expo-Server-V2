@@ -3,6 +3,7 @@ import { Kafka } from 'kafkajs';
 import { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/app-config.constants';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import {
   ParticipantRegisteredEvent,
   participantRegisteredSchema,
@@ -22,12 +23,14 @@ export class ParticipantRegisteredConsumer extends SmsKafkaConsumer<ParticipantR
     @Inject(APP_CONFIG) config: AppConfig,
     guard: SmsEventGuard,
     private readonly qrSmsService: QrSmsService,
+    metrics: MetricsProvider,
   ) {
     super(
       kafka,
       `${config.kafka.smsGroupId}.participant-registered`,
       config,
       guard,
+      metrics,
     );
     this.topic = config.kafka.topics.participantRegistered;
   }
