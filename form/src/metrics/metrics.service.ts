@@ -134,6 +134,16 @@ export class MetricsService {
     this.kafkaPublished.inc({ topic, result: 'failure' }, failed);
   }
 
+  /**
+   * 토픽의 success·failure 시계열을 0으로 미리 만든다. 첫 발행 때 1로 생기면 `increase()`가 그 첫 건을 세지 않는다.
+   * 발행하는 쪽이 기동할 때 부른다.
+   */
+  registerKafkaTopic(topic: string): void {
+    for (const result of ['success', 'failure']) {
+      this.kafkaPublished.inc({ topic, result }, 0);
+    }
+  }
+
   /** 아웃박스 밖에서 보내는 한 건(DLT 등)의 발행 결과를 공통 지표로만 센다. */
   recordKafkaPublish(topic: string, ok: boolean): void {
     this.kafkaPublished.inc({ topic, result: ok ? 'success' : 'failure' });

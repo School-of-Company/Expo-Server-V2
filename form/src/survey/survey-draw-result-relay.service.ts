@@ -10,6 +10,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { DicoshotService } from 'dicoshot-nest';
 import { Kafka, Producer } from 'kafkajs';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants.js';
+import { getMetricsRuntime } from '../metrics/metrics-runtime.js';
 import { runRelay } from './relay-run.js';
 import { SurveyDrawResultEntity } from './entities/survey-draw-result.entity.js';
 import { SurveyDrawResultStore } from './survey-draw-result.store.js';
@@ -47,6 +48,7 @@ export class SurveyDrawResultRelayService
     this.maxRetryCount = resolveDrawMaxRetryCount((key) => config.get(key));
     // 토픽이 없으면 기동을 거부한다. 기본 이름으로 보내면 아무도 읽지 않는 토픽에 문자가 쌓일 수 있다.
     this.topic = config.getOrThrow<string>('KAFKA_SMS_REQUESTED_TOPIC');
+    getMetricsRuntime()?.service.registerKafkaTopic(this.topic);
   }
 
   async onModuleInit(): Promise<void> {

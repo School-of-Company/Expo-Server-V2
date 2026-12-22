@@ -84,4 +84,18 @@ describe('MetricsService', () => {
       'form_result_consumer_skipped_total{reason="unparsable"} 1',
     );
   });
+
+  it('등록한 토픽은 첫 발행 전에도 success·failure를 0으로 내보낸다', async () => {
+    const metrics = new MetricsService();
+    metrics.registerKafkaTopic('expo.expo.changed.dlt');
+
+    const body = await metrics.render();
+
+    expect(body).toContain(
+      'kafka_events_published_total{topic="expo.expo.changed.dlt",result="success"} 0',
+    );
+    expect(body).toContain(
+      'kafka_events_published_total{topic="expo.expo.changed.dlt",result="failure"} 0',
+    );
+  });
 });

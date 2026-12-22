@@ -54,6 +54,9 @@ export class ExpoChangedConsumer implements OnModuleInit, OnModuleDestroy {
       EXPO_CHANGED_TOPIC_KEY,
       DEFAULT_EXPO_CHANGED_TOPIC,
     );
+    getMetricsRuntime()?.service.registerKafkaTopic(
+      deadLetterTopicOf(this.topic),
+    );
     this.consumer = kafka.consumer({
       groupId: config.get<string>(
         EXPO_CHANGED_GROUP_ID_KEY,
