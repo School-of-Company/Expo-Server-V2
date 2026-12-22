@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { createServer, type Server } from 'node:http';
 import { setMetricsRuntime } from '../bootstrap/metrics-runtime-holder';
@@ -66,7 +67,11 @@ describe('EurekaClientModule options provider', () => {
           : { service: metrics },
       );
       setGatewayConfig({
-        jwt: { publicKey: 'pem' },
+        jwt: {
+          publicKey: generateKeyPairSync('rsa', { modulusLength: 2048 })
+            .publicKey.export({ type: 'spki', format: 'pem' })
+            .toString(),
+        },
         routing: { prefixes: {} },
         eureka: { serviceUrl },
       });

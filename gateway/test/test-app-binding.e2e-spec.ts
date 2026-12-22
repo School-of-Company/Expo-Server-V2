@@ -2,11 +2,15 @@ import * as net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import * as request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { createTestApp, getHttpServer } from './support/gateway-test-app';
+import {
+  createTestApp,
+  getHttpServer,
+  UNUSED_JWT_PUBLIC_KEY,
+} from './support/gateway-test-app';
 import type { GatewayConfig } from '../src/bootstrap/gateway-config.types';
 
 const gatewayConfig: GatewayConfig = {
-  jwt: { publicKey: 'unused-in-this-test' },
+  jwt: { publicKey: UNUSED_JWT_PUBLIC_KEY },
   eureka: { serviceUrl: 'http://unused:8761/eureka' },
   routing: { prefixes: { '/forms': 'expo-form-server' } },
   publicPaths: ['/'],
