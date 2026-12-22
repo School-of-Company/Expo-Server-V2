@@ -1,4 +1,9 @@
-import { context, propagation, trace } from '@opentelemetry/api';
+import {
+  context,
+  propagation,
+  type Span,
+  trace,
+} from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -12,10 +17,32 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   BatchSpanProcessor,
   ParentBasedSampler,
+  type ReadableSpan,
   TraceIdRatioBasedSampler,
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
 import type { TracingConfig } from './tracing.config.js';
+
+/**
+ * 쿼리 문자열에는 전화번호·토큰이 실릴 수 있어 span에 남기지 않는다. 서버 span의 `url.query`는 비우고 클라이언트
+ * span의 `url.full`은 `?` 앞까지만 남긴다. `redactedQueryParams`는 목록 방식이라 새 파라미터를 놓친다.
+ */
+export function dropQueryString(span: Span): void {
+  if (!span.isRecording()) {
+    return;
+  }
+
+  // hook은 API 타입으로 받지만 실제로는 SDK span(ReadableSpan)이다.
+  const { attributes } = span as unknown as ReadableSpan;
+  const fullUrl = attributes['url.full'];
+  if (typeof fullUrl === 'string') {
+    span.setAttribute('url.full', fullUrl.split('?')[0]);
+  }
+
+  if (attributes['url.query'] !== undefined) {
+    span.setAttribute('url.query', '');
+  }
+}
 
 /**
  * endpoint가 있으면 span을 OTLP/HTTP로 내보낸다. instrumentation은 http·express를 불러올 때 붙으므로 앱 모듈을
@@ -55,6 +82,7 @@ export function startTracing(
           url === '/metrics' || url === '/health',
         // 요청 밖(컨슈머·릴레이)에는 로그에 남는 trace가 없으므로 새 root span을 만들지 않는다.
         requireParentforOutgoingSpans: true,
+        requestHook: dropQueryString,
       }),
       // 서버 span 이름에 라우트를 붙이는 데만 쓴다. express layer마다 span을 만들면 잡음이다.
       new ExpressInstrumentation({
