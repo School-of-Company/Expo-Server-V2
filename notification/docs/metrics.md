@@ -24,6 +24,8 @@ Express 라우트 템플릿(`/internal/promotion-notifications/:eventId`)이며 
 `result`(`success`|`failure`)로 셉니다. 대상은 QR 문자 발송 완료(`qrSmsSent`), 문자 이벤트 DLQ(`smsDeadLetter`),
 박람회 변경 DLQ(`expoProjection.deadLetterTopic`) 발행입니다. `service` 라벨은 Prometheus가 Eureka 수집 대상에서
 붙이므로 여기서 넣지 않습니다.
+세 토픽의 `success`·`failure` 시계열은 기동할 때 0으로 미리 만듭니다. 첫 발행 때 1로 생기면 `increase()`가 그
+첫 건을 세지 않기 때문입니다.
 
 Gateway `LATENCY_BUCKETS`와 동일한 초 단위 경계를 사용합니다:
 `0.0005, 0.001, 0.0025, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04,

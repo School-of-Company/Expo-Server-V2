@@ -43,6 +43,17 @@ export class MetricsProvider implements OnModuleInit, OnApplicationShutdown {
       labelNames: ['topic', 'result'],
       registers: [this.registry],
     });
+    // A series first seen at 1 is missed by `increase()`, so every topic sent to starts at 0.
+    const { kafka, expoProjection } = config;
+    for (const topic of [
+      kafka.topics.qrSmsSent,
+      kafka.topics.smsDeadLetter,
+      expoProjection.deadLetterTopic,
+    ]) {
+      for (const result of ['success', 'failure']) {
+        this.kafkaPublished.inc({ topic, result }, 0);
+      }
+    }
   }
 
   /** Runs one Kafka publish and counts its result for the topic. A failure is rethrown. */

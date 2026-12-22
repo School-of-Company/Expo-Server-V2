@@ -22,4 +22,24 @@ describe('MetricsProvider.countPublish', () => {
     );
     expect(body).not.toContain('topic="t1",result="failure"');
   });
+
+  it('발행하는 토픽의 success·failure를 첫 발행 전에 0으로 내보낸다', async () => {
+    const metrics = new MetricsProvider(createAppConfig());
+
+    const body = await metrics.registry.getSingleMetricAsString(
+      'kafka_events_published_total',
+    );
+    for (const topic of [
+      'notification.qr-sms.sent',
+      'notification.sms.requested.dlq',
+      'expo.expo.changed.dlq',
+    ]) {
+      expect(body).toContain(
+        `kafka_events_published_total{topic="${topic}",result="success"} 0`,
+      );
+      expect(body).toContain(
+        `kafka_events_published_total{topic="${topic}",result="failure"} 0`,
+      );
+    }
+  });
 });
