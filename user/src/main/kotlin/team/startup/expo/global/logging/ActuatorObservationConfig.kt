@@ -19,8 +19,10 @@ class ActuatorObservationConfig {
         ObservationPredicate { name, context ->
             when {
                 context is ServerRequestObservationContext -> context.carrier?.requestURI?.startsWith(basePath) != true
+
                 // 거른 요청 안의 Spring Security 관측은 부모가 없어 따로 trace가 된다. 실제 요청 안에서는 항상 http.server.requests가 부모다
                 name.startsWith("spring.security.") -> context.parentObservation != null
+
                 else -> true
             }
         }
