@@ -1,6 +1,9 @@
+import { Logger } from '@nestjs/common';
 import {
   type Context,
   context,
+  diag,
+  DiagLogLevel,
   propagation,
   type Span,
   trace,
@@ -65,6 +68,18 @@ export function startTracing(
   if (env.endpoint === undefined) {
     return undefined;
   }
+  // Without this an export failure (collector down) is silent.
+  const log = new Logger('OpenTelemetry');
+  diag.setLogger(
+    {
+      error: (message, ...args) => log.error(message, ...args),
+      warn: (message, ...args) => log.warn(message, ...args),
+      info: (message, ...args) => log.log(message, ...args),
+      debug: (message, ...args) => log.debug(message, ...args),
+      verbose: (message, ...args) => log.verbose(message, ...args),
+    },
+    DiagLogLevel.WARN,
+  );
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ 'service.name': serviceName }),
     sampler: new ParentBasedSampler({
