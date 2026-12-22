@@ -67,11 +67,12 @@ jobs:
           PROFILE: ${{ inputs.spring-profile }}
         run: echo "SPRING_PROFILES_ACTIVE=$PROFILE" >> "$GITHUB_ENV"
 
-      # build 는 테스트와 ktlint·spotless 검사를 포함한다
+      # build 는 테스트와 ktlint·spotless 검사를 포함한다. 나눠 돌릴 때는 첫 shard 만 build 를, 나머지는 test 만 돌린다.
       - name: Build, test and check formatting
         env:
           SHARD: ${{ matrix.shard }}
-        run: ./gradlew build ${SHARD:+-PciTestShard="$SHARD"} --no-daemon
+          TASK: ${{ strategy.job-index == 0 && 'build' || 'test' }}
+        run: ./gradlew "$TASK" ${SHARD:+-PciTestShard="$SHARD"} --no-daemon
 
       - name: Upload test reports
         if: failure()
