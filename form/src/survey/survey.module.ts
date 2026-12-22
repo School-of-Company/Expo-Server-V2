@@ -12,6 +12,7 @@ import { SurveyGiftClaimEntity } from './entities/survey-gift-claim.entity.js';
 import { SurveyGiftPinEntity } from './entities/survey-gift-pin.entity.js';
 import { SurveyLotteryParticipantEntity } from './entities/survey-lottery-participant.entity.js';
 import { SurveyPublicAnswerEntity } from './entities/survey-public-answer.entity.js';
+import { SurveyQuestionHistoryEntity } from './entities/survey-question-history.entity.js';
 import { SurveyEntity } from './entities/survey.entity.js';
 import { SurveyAnswerController } from './survey-answer.controller.js';
 import { SurveyAnswerReconcileService } from './survey-answer-reconcile.service.js';
@@ -45,6 +46,7 @@ import { SurveyStore } from './survey.store.js';
       SurveyLotteryParticipantEntity,
       SurveyGiftPinEntity,
       SurveyGiftClaimEntity,
+      SurveyQuestionHistoryEntity,
     ]),
     DeletedExpoModule,
     ExpoClientModule,

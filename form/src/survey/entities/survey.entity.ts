@@ -23,6 +23,13 @@ export class SurveyEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  /**
+   * 문항 배열을 바꿀 때마다 1씩 올라가는 버전. 문항 이력(`survey_question_history`)의 키다. 폼과 달리 설문 정보만
+   * 고친 수정에서는 오르지 않는다. 새 설문은 1에서 시작한다.
+   */
+  @Column({ type: 'int', default: 1 })
+  version: number;
+
   @Column({ length: 100 })
   title: string;
 
