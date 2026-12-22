@@ -35,9 +35,9 @@ describe('verifyAccessToken lifetime', () => {
       noTimestamp: !('iat' in claims),
     });
     if (accepted) {
-      expect(verifyAccessToken(token, publicKeyPem)).toMatchObject(claims);
+      expect(verifyAccessToken(token, publicKey)).toMatchObject(claims);
     } else {
-      expect(() => verifyAccessToken(token, publicKeyPem)).toThrow(
+      expect(() => verifyAccessToken(token, publicKey)).toThrow(
         jwt.JsonWebTokenError,
       );
     }
@@ -54,8 +54,21 @@ describe('verifyAccessToken lifetime', () => {
       token.slice(0, index) +
       (token[index] === 'a' ? 'b' : 'a') +
       token.slice(index + 1);
-    expect(() => verifyAccessToken(tampered, publicKeyPem)).toThrow(
+    expect(() => verifyAccessToken(tampered, publicKey)).toThrow(
       'invalid signature',
+    );
+  });
+
+  it.each([
+    ['HS256 signed with the public key PEM', publicKeyPem, 'HS256'],
+    ['RS512', privateKeyPem, 'RS512'],
+    ['none', '', 'none'],
+  ] as const)('rejects a non-RS256 token: %s', (_name, key, algorithm) => {
+    const token = jwt.sign({ sub: 'user-1', iat: now, exp: now + 900 }, key, {
+      algorithm,
+    });
+    expect(() => verifyAccessToken(token, publicKey)).toThrow(
+      jwt.JsonWebTokenError,
     );
   });
 });

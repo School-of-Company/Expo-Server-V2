@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import type { Server } from 'node:net';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
@@ -18,6 +19,13 @@ import {
   UPSTREAM_CONNECT_TIMEOUT_MS,
   UPSTREAM_TIMEOUT_MS,
 } from '../../src/proxy/upstream-timeout';
+
+/** Valid PEM for suites that never verify a token; boot rejects an invalid one. */
+export const UNUSED_JWT_PUBLIC_KEY = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+})
+  .publicKey.export({ type: 'spki', format: 'pem' })
+  .toString();
 
 export interface TestAppOptions {
   gatewayConfig: GatewayConfig;
