@@ -1,4 +1,10 @@
-import { type Context, context, propagation, trace } from '@opentelemetry/api';
+import {
+  type Context,
+  context,
+  propagation,
+  type Span,
+  trace,
+} from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -12,6 +18,7 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   BatchSpanProcessor,
   ParentBasedSampler,
+  type ReadableSpan,
   TraceIdRatioBasedSampler,
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
@@ -21,6 +28,26 @@ import type { TracingEnv } from '../bootstrap/env';
 class EdgePropagator extends W3CTraceContextPropagator {
   extract(carrierContext: Context): Context {
     return carrierContext;
+  }
+}
+
+/**
+ * A query string can carry phone numbers and codes (`GET /sms?phoneNumber=&code=`), so no span keeps
+ * one: `url.query` (server) is emptied and `url.full` (client) is cut at `?`. A block list such as
+ * `redactedQueryParams` would miss a new parameter.
+ */
+export function dropQueryString(span: Span): void {
+  if (!span.isRecording()) {
+    return;
+  }
+  // The hook gets the API type; the SDK span behind it is a ReadableSpan.
+  const { attributes } = span as unknown as ReadableSpan;
+  const fullUrl = attributes['url.full'];
+  if (typeof fullUrl === 'string') {
+    span.setAttribute('url.full', fullUrl.split('?')[0]);
+  }
+  if (attributes['url.query'] !== undefined) {
+    span.setAttribute('url.query', '');
   }
 }
 
@@ -62,6 +89,7 @@ export function startTracing(
           url === '/metrics' || url === '/health',
         // Outside a request there is no logged trace to join, so no root span is started.
         requireParentforOutgoingSpans: true,
+        requestHook: dropQueryString,
       }),
       // Only names the server span by its route; a span per express layer is noise.
       new ExpressInstrumentation({
