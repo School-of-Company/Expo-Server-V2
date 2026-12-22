@@ -1,0 +1,34 @@
+// Trace pipeline for Alloy (tempo/README.md). Append to the existing Alloy config, then reload Alloy.
+// Services send OTLP/HTTP to http://<alloy-host>:4318/v1/traces. OTLP/gRPC on 4317 is also open.
+// Publish 4317 and 4318 only on an address the services can reach. Do not open them to the internet.
+
+otelcol.receiver.otlp "traces" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    traces = [otelcol.processor.batch.traces.input]
+  }
+}
+
+otelcol.processor.batch "traces" {
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+// tempo:4317 resolves on the monitoring Docker network. Tempo has no TLS there.
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+
+    tls {
+      insecure = true
+    }
+  }
+}
