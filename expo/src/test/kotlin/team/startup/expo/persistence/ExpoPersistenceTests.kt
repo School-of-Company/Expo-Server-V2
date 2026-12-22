@@ -36,6 +36,7 @@ import team.startup.expo.support.TypedProgramRepository
 import team.startup.expo.support.standardProgram
 import team.startup.expo.support.trainingProgram
 import java.sql.DriverManager
+import java.util.UUID
 
 @SpringBootTest(
     classes = [PersistenceTestApplication::class],
@@ -697,6 +698,81 @@ class ExpoPersistenceTests {
             upgradeJdbc.queryForObject("SELECT count(*) FROM feature_jsonb_upgrade.tb_expo_feature", Long::class.java) shouldBe 2L
         } finally {
             upgradeJdbc.execute("DROP SCHEMA IF EXISTS feature_jsonb_upgrade CASCADE")
+        }
+    }
+
+    @Test
+    fun `V48은 값이 채워진 프로그램 행을 그대로 옮기고 지운 ID 뒤에서 새 ID를 시작한다`() {
+        val schema = "unified_program_upgrade"
+        val migrator = { version: String? ->
+            Flyway
+                .configure()
+                .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
+                .schemas(schema)
+                .apply { if (version != null) target(version) }
+                .load()
+        }
+        val upgradeJdbc = JdbcTemplate(DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password))
+        try {
+            migrator("47").migrate()
+            upgradeJdbc.update(
+                """INSERT INTO $schema.tb_expo (id,title,description,started_day,finished_day,location,x,y,application_person,yesterday_application_person)
+                   VALUES (?,'박람회','설명','2026-10-31','2026-11-01','광주','127','37',0,0)""",
+                EXPO_ID,
+            )
+            val categoryId =
+                upgradeJdbc.queryForObject(
+                    "INSERT INTO $schema.tb_program_category (expo_id,name,sort_order,entry_time_check,records_leave,person_type) " +
+                        "VALUES (?,'워크숍',1,false,true,'TRAINEE') RETURNING id",
+                    Long::class.java,
+                    EXPO_ID,
+                )
+            val groupId = UUID.fromString("00000000-0000-0000-0000-0000000000aa")
+            val policy =
+                """{"capacity":10,"waitingCapacity":2,"groupId":"$groupId","allowedOccupations":["GENERAL"],""" +
+                    """"applicationStartedAt":"2026-10-01T00:00:00Z","applicationEndedAt":"2026-10-30T00:00:00Z",""" +
+                    """"cancelEndedAt":"2026-10-30T00:00:00Z","promotionEndedAt":"2026-10-30T00:00:00Z",""" +
+                    """"formId":"00000000-0000-0000-0000-000000000001","closed":false,"preRegistrationCapacity":7,"onsiteCapacity":3}"""
+            // 기본값과 다른 값을 모든 열에 채우고 ID는 시퀀스에서 받는다.
+            val columns =
+                "title,started_at,ended_at,expo_id,group_id,policy_json,place,revision,category_id,entry_time_check,records_leave,person_type"
+            val values = "'채운 회차','2026-10-31T09:00','2026-10-31T10:00',?,?,?,'본관',3,?,false,true,'TRAINEE'"
+
+            fun insert(sql: String) = upgradeJdbc.update(sql, EXPO_ID, groupId, policy, categoryId)
+            repeat(3) { insert("INSERT INTO $schema.tb_standard_program ($columns) VALUES ($values)") }
+            repeat(2) { insert("INSERT INTO $schema.tb_training_program ($columns,category) VALUES ($values,'CHOICE')") }
+            // 마지막 행을 지워 두 시퀀스가 max(id)보다 앞서게 한다(일반 3 > 2, 연수 2 > 1).
+            upgradeJdbc.update("DELETE FROM $schema.tb_standard_program WHERE id=3")
+            upgradeJdbc.update("DELETE FROM $schema.tb_training_program WHERE id=2")
+            val before =
+                upgradeJdbc.queryForList("SELECT * FROM $schema.tb_standard_program ORDER BY id") +
+                    upgradeJdbc.queryForList("SELECT * FROM $schema.tb_training_program ORDER BY id")
+
+            migrator(null).migrate()
+
+            val after =
+                upgradeJdbc.queryForList(
+                    "SELECT p.*, m.legacy_id FROM $schema.tb_program p " +
+                        "LEFT JOIN $schema.tb_training_program_id_map m ON m.program_id = p.id ORDER BY p.id",
+                )
+            // 일반은 같은 ID, 연수 옛 1은 일반 시퀀스가 이미 낸 3 뒤의 4를 받는다.
+            after.map { listOf(it["id"], it["program_type"], it["legacy_id"], it["category"]) } shouldBe
+                listOf(
+                    listOf(1L, "STANDARD", null, null),
+                    listOf(2L, "STANDARD", null, null),
+                    listOf(4L, "TRAINING", 1L, "CHOICE"),
+                )
+            after.map { it - listOf("id", "program_type", "legacy_id", "category") } shouldBe before.map { it - listOf("id", "category") }
+            upgradeJdbc.queryForObject(
+                "SELECT nextval(pg_get_serial_sequence('$schema.tb_program', 'id'))",
+                Long::class.java,
+            ) shouldBe 5L
+            upgradeJdbc.queryForObject(
+                "SELECT nextval(pg_get_serial_sequence('$schema.tb_training_program_id_map', 'legacy_id'))",
+                Long::class.java,
+            ) shouldBe 3L
+        } finally {
+            upgradeJdbc.execute("DROP SCHEMA IF EXISTS $schema CASCADE")
         }
     }
 
