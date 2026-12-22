@@ -3,6 +3,7 @@ import { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/app-config.constants';
 import { ApplicantCountProvider } from './applicant-count.provider';
 import {
+  buildLookupFailureReport,
   buildParticipantReport,
   reportSignature,
 } from './build-participant-report';
@@ -39,7 +40,7 @@ export class AlarmReportService {
 
     const today = KST_DATE.format(now);
     try {
-      const counts = await this.applicantCounts.findAll();
+      const { counts, failed } = await this.applicantCounts.findAll();
       const expoIds = counts.map((count) => count.expoId);
       const [yesterday, lastSent] = await Promise.all([
         this.store.findYesterday(expoIds),
@@ -52,13 +53,13 @@ export class AlarmReportService {
           previous: lastSent[index],
         }))
         .filter(({ signature, previous }) => signature !== previous);
-      if (changed.length === 0) {
+      if (changed.length === 0 && failed.length === 0) {
         return;
       }
-      await this.discord.sendEmbeds(
-        webhookUrl,
-        changed.map(({ stat }) => buildParticipantReport(stat, today)),
-      );
+      await this.discord.sendEmbeds(webhookUrl, [
+        ...changed.map(({ stat }) => buildParticipantReport(stat, today)),
+        ...failed.map(({ title }) => buildLookupFailureReport(title, today)),
+      ]);
       await this.store.saveLastSent(
         changed.map(({ stat, signature }) => ({
           expoId: stat.expoId,
@@ -77,7 +78,8 @@ export class AlarmReportService {
     if (!this.applicantCounts.isConfigured()) {
       return;
     }
-    for (const count of await this.applicantCounts.findAll()) {
+    const { counts } = await this.applicantCounts.findAll();
+    for (const count of counts) {
       await this.store.saveYesterday(count.expoId, count.confirmed);
     }
   }

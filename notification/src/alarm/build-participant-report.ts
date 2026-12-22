@@ -5,6 +5,7 @@ export interface ExpoStat extends ExpoApplicantCount {
   yesterdayConfirmed: number;
 }
 
+const REPORT_DESCRIPTION = '박람회별 등록 인원 로그';
 const EMBED_COLOR_RED = 16711680;
 
 const signed = (value: number) => (value >= 0 ? `+${value}` : String(value));
@@ -20,7 +21,7 @@ export function buildParticipantReport(
   today: string,
 ): DiscordEmbed {
   return {
-    description: '박람회별 등록 인원 로그',
+    description: REPORT_DESCRIPTION,
     color: EMBED_COLOR_RED,
     fields: [
       { name: '박람회 이름', value: stat.title },
@@ -35,6 +36,21 @@ export function buildParticipantReport(
         name: `${session.title} 확정 인원`,
         value: String(session.confirmed),
       })),
+    ],
+  };
+}
+
+/** 인원을 조회하지 못한 박람회. 0명으로 보이지 않도록 숫자 필드를 넣지 않는다. */
+export function buildLookupFailureReport(
+  title: string,
+  today: string,
+): DiscordEmbed {
+  return {
+    description: REPORT_DESCRIPTION,
+    color: EMBED_COLOR_RED,
+    fields: [
+      { name: '박람회 이름', value: title },
+      { name: `${today} 박람회 등록 인원`, value: '조회 실패' },
     ],
   };
 }
