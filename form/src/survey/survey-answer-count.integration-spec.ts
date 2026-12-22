@@ -15,6 +15,7 @@ import { SurveyAnswerSubmissionStatus } from './entities/survey-answer-submissio
 import { SurveyAnswerSubmissionEntity } from './entities/survey-answer-submission.entity.js';
 import { SurveyDrawResultEntity } from './entities/survey-draw-result.entity.js';
 import { SurveyPublicAnswerEntity } from './entities/survey-public-answer.entity.js';
+import { SurveyQuestionHistoryEntity } from './entities/survey-question-history.entity.js';
 import { SurveyEntity } from './entities/survey.entity.js';
 import { SurveyAnswerSubmissionStore } from './survey-answer-submission.store.js';
 import { SurveyPublicAnswerStore } from './survey-public-answer.store.js';
@@ -60,6 +61,7 @@ describe.skipIf(adminUrl === undefined)('설문 응답 수와 접수 잠금', ()
         SurveyDrawResultEntity,
         SurveyPublicAnswerEntity,
         SurveyAnswerSubmissionEntity,
+        SurveyQuestionHistoryEntity,
       ],
       namingStrategy,
       synchronize: true,

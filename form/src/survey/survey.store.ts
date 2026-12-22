@@ -19,6 +19,7 @@ import {
 } from './dynamic-survey-question.js';
 import { SurveyAnswerSubmissionStatus } from './entities/survey-answer-submission-status.enum.js';
 import { SurveyAnswerSubmissionEntity } from './entities/survey-answer-submission.entity.js';
+import { SurveyQuestionHistoryEntity } from './entities/survey-question-history.entity.js';
 import { SurveyEntity } from './entities/survey.entity.js';
 
 /** 문항 배열(`questions`)만 뺀 설문 행 컬럼. 문항이 필요 없는 경로가 배열을 읽지 않게 한다. */
@@ -142,6 +143,7 @@ export class SurveyStore {
 
   /**
    * 설문과 문항을 함께 저장한다. 새 문항의 id는 {@link allocateFieldIds}로 받아 작성 순서대로 붙인다.
+   * 첫 버전의 문항 배열을 이력에 남긴다.
    *
    * 삭제된 박람회에는 저장하지 않는다. 박람회 삭제와 같은 잠금 안에서 확인하고 저장하므로, 삭제가
    * 끝나는 순간 설문이 새로 생기는 일이 없다.
@@ -156,7 +158,9 @@ export class SurveyStore {
       await this.deletedExpos.lockAndAssertNotDeleted(manager, survey.expoId);
 
       survey.dynamicSurveys = await this.withNewIds(manager, questions);
-      return manager.save(SurveyEntity, survey);
+      const saved = await manager.save(SurveyEntity, survey);
+      await this.recordQuestions(manager, saved);
+      return saved;
     });
   }
 
@@ -166,6 +170,7 @@ export class SurveyStore {
    * 문항이 지금과 똑같으면 교체하지 않는다. 다시 만들면 내용이 같아도 문항 id가 바뀌어, 열어 둔 화면의
    * 제출이 400이 된다. 문항이 하나라도 다르면 교체하는데, 응답이 있는 설문이면 막는다(#179). 응답 여부는
    * {@link countAnswers}로 본다. 설문 row를 잠근 뒤 따로 세므로, 잠금을 기다리는 사이 커밋된 접수도 빠뜨리지 않는다.
+   * 교체하면 버전을 1 올리고 새 문항 배열을 이력에 남긴다.
    *
    * 메타데이터와 문항은 `update()`로 컬럼을 지정해서만 바꾼다 — `save(SurveyEntity, survey)`로
    * 엔티티를 통째로 저장하면 메모리상의 `totalAnswers`도 같이 실려 나가서, 이 트랜잭션이
@@ -195,7 +200,7 @@ export class SurveyStore {
       // FOR UPDATE여야 접수의 FOR KEY SHARE와 부딪힌다(FOR NO KEY UPDATE는 부딪히지 않아 진행 중인 접수를 놓친다).
       const locked = await manager.findOne(SurveyEntity, {
         where: { id: survey.id },
-        select: { id: true, dynamicSurveys: true },
+        select: { id: true, version: true, dynamicSurveys: true },
         lock: { mode: 'pessimistic_write' },
       });
       if (!locked) {
@@ -210,6 +215,7 @@ export class SurveyStore {
       const replaced = replace
         ? await this.withNewIds(manager, questions)
         : undefined;
+      const version = replace ? locked.version + 1 : locked.version;
 
       await manager.update(SurveyEntity, survey.id, {
         title: survey.title,
@@ -222,10 +228,14 @@ export class SurveyStore {
         ...(lottery.numbers !== undefined && {
           lotteryNumbers: lottery.numbers,
         }),
-        ...(replaced && { dynamicSurveys: replaced }),
+        ...(replaced && { dynamicSurveys: replaced, version }),
       });
 
+      survey.version = version;
       survey.dynamicSurveys = replaced ?? locked.dynamicSurveys;
+      if (replaced) {
+        await this.recordQuestions(manager, survey);
+      }
 
       return true;
     });
@@ -250,6 +260,19 @@ export class SurveyStore {
     return row?.count ?? 0;
   }
 
+  /** 설문의 지금 버전과 문항 배열을 이력으로 남긴다. */
+  private async recordQuestions(
+    manager: EntityManager,
+    survey: Pick<SurveyEntity, 'id' | 'version' | 'expoId' | 'dynamicSurveys'>,
+  ): Promise<void> {
+    await manager.insert(SurveyQuestionHistoryEntity, {
+      surveyId: survey.id,
+      version: survey.version,
+      expoId: survey.expoId,
+      questions: survey.dynamicSurveys,
+    });
+  }
+
   /** 새 문항들에 `dynamic_survey_id_seq`에서 받은 id를 작성 순서대로 붙인다. */
   private async withNewIds(
     manager: EntityManager,
@@ -265,7 +288,7 @@ export class SurveyStore {
     );
   }
 
-  /** 설문을 삭제한다. 문항은 설문 행 안(`questions`)에 있어 함께 지워진다. */
+  /** 설문을 삭제한다. 문항은 설문 행 안(`questions`)에 있어 함께 지워지고, 문항 이력은 남는다. */
   async deleteById(id: string): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       await manager.delete(SurveyEntity, { id });
@@ -300,7 +323,7 @@ export class SurveyStore {
 
   /**
    * 박람회의 설문을 모두 삭제하고 지운 개수를 돌려준다. 문항은 설문 행 안에 있어 함께 지워지고, 공개 링크
-   * 답변은 FK CASCADE로 함께 지워진다.
+   * 답변은 FK CASCADE로 함께 지워진다. 문항 이력은 남는다.
    *
    * 설문 답변 접수 기록(아웃박스)은 설문 FK가 없어 여기서 직접 지운다. 남겨 두면 릴레이가 지워진
    * 설문의 답변을 계속 발행한다. 설문을 먼저 지우는 건 접수(`createReceived`)와 순서를 맞추기
