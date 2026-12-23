@@ -39,6 +39,7 @@ export class DiscordWebhookClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           // 본문에 `@everyone`·멘션이 섞여도 아무도 호출하지 않는다.
+          // eslint-disable-next-line @typescript-eslint/naming-convention -- Discord API 필드 이름
           allowed_mentions: { parse: [] },
           embeds: [
             {

@@ -38,7 +38,7 @@ describe('DiscordWebhookClient', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://discord.test/hook');
     expect(init.signal).toBeInstanceOf(AbortSignal);
-    const body = JSON.parse(String(init.body)) as {
+    const body = JSON.parse(init.body as string) as {
       allowed_mentions: unknown;
       embeds: Array<Record<string, unknown>>;
     };

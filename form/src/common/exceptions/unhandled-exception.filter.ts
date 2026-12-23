@@ -20,7 +20,7 @@ const DEPENDENCY_FAILURES = [
 
 /** 로그의 경로에서 QR 토큰(`/surveys/qr/:token`)을 가린다. */
 export function maskPath(path: string): string {
-  return path.replace(/(\/surveys\/qr\/)[^/?]+/u, '$1***');
+  return path.replace(/(?<=\/surveys\/qr\/)[^/?]+/u, '***');
 }
 
 /**

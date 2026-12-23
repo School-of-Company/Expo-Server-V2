@@ -7,8 +7,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { DiscordWebhookClient } from '../common/notification/discord-webhook.client.js';
 import { Kafka, Producer } from 'kafkajs';
+import { DiscordWebhookClient } from '../common/notification/discord-webhook.client.js';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants.js';
 import { getMetricsRuntime } from '../metrics/metrics-runtime.js';
 import { runRelay } from './relay-run.js';

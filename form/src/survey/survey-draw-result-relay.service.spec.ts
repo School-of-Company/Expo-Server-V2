@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { ConfigService } from '@nestjs/config';
-import type { DiscordWebhookClient } from '../common/notification/discord-webhook.client.js';
 import type { Kafka } from 'kafkajs';
+import type { DiscordWebhookClient } from '../common/notification/discord-webhook.client.js';
 import { SurveyDrawResultEntity } from './entities/survey-draw-result.entity.js';
 import { SurveyDrawResultRelayService } from './survey-draw-result-relay.service.js';
 import {
