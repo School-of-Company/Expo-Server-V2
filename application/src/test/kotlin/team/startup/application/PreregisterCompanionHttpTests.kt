@@ -870,8 +870,7 @@ class PreregisterCompanionHttpTests {
         // User 참가자 유형 응답(상태, 본문). null이면 기본 유형 9개다.
         private val participantTypes = AtomicReference<Pair<Int, String>?>()
 
-        private fun types(codes: Set<String>) =
-            codes.joinToString(prefix = "[", postfix = "]") { """{"code":"$it","name":"$it"}""" }
+        private fun types(codes: Set<String>) = codes.joinToString(prefix = "[", postfix = "]") { """{"code":"$it","name":"$it"}""" }
 
         @Volatile private var closed = false
         private val sessions = ConcurrentHashMap<String, String>()
