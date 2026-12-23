@@ -94,7 +94,7 @@ class AdminParticipantGateway(
                         val actual = node["participantId"]
                         val occupation = node["occupation"]
                         require(actual?.isIntegralNumber == true && actual.canConvertToLong() && actual.asLong() == id)
-                        require(occupation != null && (occupation.isNull || occupation.isString))
+                        require(occupation != null && (occupation.isNull || (occupation.isString && occupation.stringValue().isNotBlank())))
                         id to occupation.takeUnless { it.isNull }?.stringValue()
                     }
                 }

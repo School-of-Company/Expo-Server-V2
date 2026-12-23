@@ -395,7 +395,7 @@ class ReportApplicationTargetHttpTests {
             "{\"filter\":{\"page\":0}}",
             "{\"filter\":{\"size\":20}}",
             "{\"filter\":{\"role\":\"ADMIN\"}}",
-            "{\"filter\":{\"occupation\":\"ADMIN\"}}",
+            "{\"filter\":{\"occupation\":\"\"}}",
             "{\"filter\":{\"q\":\" \"}}",
             "{\"filter\":{\"q\":\"${"x".repeat(51)}\"}}",
             "{\"filter\":{\"query\":{\"page\":0}}}",

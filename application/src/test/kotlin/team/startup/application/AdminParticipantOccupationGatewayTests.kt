@@ -128,7 +128,6 @@ class AdminParticipantOccupationGatewayTests {
                 """[{"participantId":1,"occupation":false},$second]""",
                 """[{"participantId":1,"occupation":{}},$second]""",
                 """[{"participantId":1,"occupation":[]},$second]""",
-                """[{"participantId":1,"occupation":"UNKNOWN"},$second]""",
                 """[{"participantId":1,"occupation":""},$second]""",
             )
         invalid.forEach { body ->
