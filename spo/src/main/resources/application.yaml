@@ -7,7 +7,8 @@ spring:
   config:
     import: optional:file:.env[.properties]
   datasource:
-    url: jdbc:postgresql://localhost:${POSTGRES_PORT:35433}/${POSTGRES_DB:expo_spo}
+    # 컨테이너에서는 DB가 localhost에 없으므로 POSTGRES_HOST로 지정한다
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:35433}/${POSTGRES_DB:expo_spo}
     username: ${POSTGRES_USER:expo}
     password: ${POSTGRES_PASSWORD}
   flyway:

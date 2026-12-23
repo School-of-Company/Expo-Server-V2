@@ -15,11 +15,11 @@ WORKDIR /app
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 COPY --from=build --chown=app:app /app/app.jar app.jar
 USER app
-# 힙은 컨테이너 메모리 제한의 75%. application.yaml의 server.address(127.0.0.1)는 컨테이너 밖에서 닿지 않아 0.0.0.0으로 덮는다
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75" \
-    SERVER_ADDRESS=0.0.0.0
+# application.yaml의 server.address(127.0.0.1)는 컨테이너 밖에서 닿지 않아 0.0.0.0으로 덮는다
+ENV SERVER_ADDRESS=0.0.0.0
 EXPOSE 8085
-# 이미지에 curl이 없어 bash /dev/tcp로 준비 상태를 묻는다
+# 포트는 실행할 때의 SERVER_PORT를 따른다. 이미지에 curl이 없어 bash /dev/tcp로 묻는다
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
-  CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/8085 && printf "GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n1 <&3 | grep -qE "^HTTP/[0-9.]+ 200"'
-ENTRYPOINT ["java", "-jar", "app.jar"]
+  CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${SERVER_PORT:-8085} && printf "GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n1 <&3 | grep -qE "^HTTP/[0-9.]+ 200"'
+# 힙은 컨테이너 메모리 제한의 75%. JAVA_TOOL_OPTIONS는 stderr에 평문 줄을 남겨 JSON 로그 규칙과 어긋나므로 쓰지 않는다
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]

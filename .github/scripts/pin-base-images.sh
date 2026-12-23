@@ -7,10 +7,14 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-if [ "$#" -gt 0 ]; then
-  files=("$@")
-else
-  mapfile -t files < <(git ls-files -- '*Dockerfile')
+# 인자가 없으면 저장소의 Dockerfile 전부. 아직 커밋하지 않은 새 Dockerfile도 포함한다
+# (macOS 기본 bash 3.2에는 mapfile이 없어 while read로 모은다)
+files=("$@")
+if [ "$#" -eq 0 ]; then
+  while IFS= read -r file; do
+    case "$file" in */load-test/*) continue ;; esac # 부하 테스트 도구는 배포 이미지가 아니다
+    files+=("$file")
+  done < <(git ls-files -co --exclude-standard -- '*Dockerfile')
 fi
 
 for file in "${files[@]}"; do

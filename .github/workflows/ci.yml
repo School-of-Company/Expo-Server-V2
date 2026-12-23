@@ -54,7 +54,7 @@ jobs:
           all=$(jq -r '[.kotlin[].folder] + .node + ["form", "monitoring"] | join(" ")' "$config")
 
           # 서비스 폴더를 추가하고 목록에 넣지 않으면 그 폴더는 CI 없이 통과한다. 여기서 막는다.
-          unknown=$(comm -23 <(git ls-tree -d --name-only HEAD | grep -vE '^(\.|deploy$)' | sort) <(tr ' ' '\n' <<< "$all" | sort))
+          unknown=$(comm -23 <(git ls-tree -d --name-only HEAD | grep -v '^\.' | sort) <(tr ' ' '\n' <<< "$all" | sort))
           if [ -n "$unknown" ]; then
             echo "::error::CI 대상 목록(.github/ci-services.json)에 없는 폴더가 있습니다: $(tr '\n' ' ' <<< "$unknown")"
             exit 1

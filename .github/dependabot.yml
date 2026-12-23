@@ -98,6 +98,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 1
+    # 태그가 버전으로 시작해(21-jdk, 26.9-slim, 1.97-alpine) 메이저 올림 PR이 열릴 수 있다. 런타임 버전은 사람이 올리므로 digest 갱신만 받는다
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "[global] "
     labels:
