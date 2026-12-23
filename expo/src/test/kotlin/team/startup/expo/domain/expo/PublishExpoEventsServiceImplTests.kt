@@ -1,6 +1,7 @@
 package team.startup.expo.domain.expo
 
 import io.kotest.matchers.shouldBe
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.apache.kafka.clients.producer.MockProducer
 import org.apache.kafka.common.KafkaException
 import org.apache.kafka.common.serialization.StringSerializer
@@ -16,6 +17,7 @@ import org.springframework.kafka.mock.MockProducerFactory
 import team.startup.expo.domain.expo.repository.ExpoEventOutboxRepository
 import team.startup.expo.domain.expo.repository.ExpoEventOutboxRepository.Publication
 import team.startup.expo.domain.expo.service.impl.PublishExpoEventsServiceImpl
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import team.startup.expo.global.kafka.OutboxKafkaConfig
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
@@ -24,6 +26,7 @@ import java.time.Instant
 class PublishExpoEventsServiceImplTests {
     private val mapper = JsonMapper.builder().build()
     private val outbox = mock(ExpoEventOutboxRepository::class.java)
+    private val metrics = KafkaPublishMetrics(SimpleMeterRegistry())
 
     // KafkaTemplate은 비트랜잭션 송신 뒤 producer를 닫으므로 같은 MockProducer를 계속 쓰도록 닫기를 무시한다
     private val producer =
@@ -40,7 +43,14 @@ class PublishExpoEventsServiceImplTests {
         }
 
     private fun relay(batchSize: Int = 10) =
-        PublishExpoEventsServiceImpl(outbox, OutboxKafkaConfig().outboxKafkaTemplate(producers), mapper, "localhost:9092", batchSize)
+        PublishExpoEventsServiceImpl(
+            outbox,
+            OutboxKafkaConfig().outboxKafkaTemplate(producers),
+            metrics,
+            mapper,
+            "localhost:9092",
+            batchSize,
+        )
 
     private fun publication(
         sequence: Long,
@@ -94,7 +104,7 @@ class PublishExpoEventsServiceImplTests {
     fun `켰는데 KAFKA_BOOTSTRAP_SERVERS가 없으면 시작을 거절한다`() {
         val failure =
             assertThrows(IllegalArgumentException::class.java) {
-                PublishExpoEventsServiceImpl(outbox, OutboxKafkaConfig().outboxKafkaTemplate(producers), mapper, "", 100)
+                PublishExpoEventsServiceImpl(outbox, OutboxKafkaConfig().outboxKafkaTemplate(producers), metrics, mapper, "", 100)
             }
 
         failure.message shouldBe "KAFKA_BOOTSTRAP_SERVERS is required when expo events are enabled"

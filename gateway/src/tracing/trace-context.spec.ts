@@ -1,4 +1,11 @@
 import {
+  context as otelContext,
+  ROOT_CONTEXT,
+  trace,
+  TraceFlags,
+} from '@opentelemetry/api';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+import {
   createTraceContext,
   currentTrace,
   runWithTrace,
@@ -76,6 +83,24 @@ describe('trace context', () => {
       expect(outgoing).not.toHaveProperty('tracestate');
     },
   );
+
+  it('uses the span the SDK started for the request, so the logged traceId is the exported one', () => {
+    otelContext.setGlobalContextManager(
+      new AsyncLocalStorageContextManager().enable(),
+    );
+    const requestSpan = {
+      traceId: TRACE_ID,
+      spanId: SPAN_ID,
+      traceFlags: TraceFlags.SAMPLED,
+    };
+    try {
+      otelContext.with(trace.setSpanContext(ROOT_CONTEXT, requestSpan), () => {
+        expect(createTraceContext()).toEqual(requestSpan);
+      });
+    } finally {
+      otelContext.disable();
+    }
+  });
 
   it('exposes the trace only inside runWithTrace, across awaits', async () => {
     const context = createTraceContext();

@@ -3,6 +3,8 @@ package team.startup.expo.domain.attendance.service.impl
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException
 import io.kotest.core.spec.IsolationMode
 import io.kotest.core.spec.style.BehaviorSpec
+import io.kotest.matchers.longs.shouldBeInRange
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.Runs
@@ -32,6 +34,8 @@ import team.startup.expo.domain.attendance.support.ExpoPeriodValidator
 import team.startup.expo.domain.attendance.support.FieldEntryFence
 import team.startup.expo.domain.attendance.support.PreregisterSessionValidator
 import team.startup.expo.domain.attendance.support.RepeatEntryResolver
+import team.startup.expo.global.client.EntryScanBudget
+import team.startup.expo.global.client.EntryScanBudgetExhausted
 import team.startup.expo.global.client.user.EntryCardsReqDto
 import team.startup.expo.global.client.user.EntryCardsResDto
 import team.startup.expo.global.client.user.ParticipantEntryStatusResDto
@@ -134,6 +138,32 @@ class ScanEntryServiceImplSpec : BehaviorSpec() {
         every { fieldFence.begin(any(), any(), any()) } returns attemptId
         // 기본은 오늘 입장 로그가 없는 상태
         every { entryLogRepository.findByExpoIdAndSubjectTypeAndSubjectIdAndAttendanceDate(any(), any(), any(), any()) } returns null
+
+        given("입장 스캔의 시간 예산(#45)") {
+            givenPeriodOk()
+            var budget: Long? = null
+            `when`("입장을 기록하는 동안") {
+                every { expoPeriodValidator.checkInProgress(expoId, today) } answers {
+                    Thread.sleep(50)
+                }
+                every { userClient.recordEntry(any()) } answers {
+                    budget = EntryScanBudget.remainingMillis()
+                    entry()
+                }
+                then("스캔 시작부터 센 8초 예산이 걸려 있고 끝나면 지워진다") {
+                    service.scan(expoId, codeReq)
+                    budget.shouldNotBeNull() shouldBeInRange 1L..7_950L
+                    EntryScanBudget.remainingMillis() shouldBe null
+                }
+            }
+            `when`("스캔이 예외로 끝나면") {
+                every { userClient.recordEntry(any()) } throws UnitTestSupport.feignServerError()
+                then("예산이 다음 요청으로 새지 않는다") {
+                    shouldFailWith(HttpStatus.SERVICE_UNAVAILABLE, "유저 서비스를 잠시 사용할 수 없습니다.") { service.scan(expoId, codeReq) }
+                    EntryScanBudget.remainingMillis() shouldBe null
+                }
+            }
+        }
 
         given("FIELD 날짜별 권위 입장") {
             givenPeriodOk()
@@ -571,6 +601,17 @@ class ScanEntryServiceImplSpec : BehaviorSpec() {
                 }
             }
 
+            `when`("타임아웃 뒤 시간 예산이 끝나 입장 여부를 묻지 못하면(#45)") {
+                every { userClient.recordEntry(any()) } throws UnitTestSupport.feignReadTimeout()
+                every { userClient.getEntryStatus(any()) } throws EntryScanBudgetExhausted()
+
+                then("결과를 모르므로 503이고 fence는 PENDING으로 남는다") {
+                    shouldFailWith(HttpStatus.SERVICE_UNAVAILABLE, "유저 서비스를 잠시 사용할 수 없습니다.") { service.scan(expoId, codeReq) }
+                    verify(exactly = 0) { entryLogService.recordEntry(any(), any(), any(), any(), any(), any()) }
+                    verify(exactly = 0) { fieldFence.finish(any(), any()) }
+                }
+            }
+
             `when`("타임아웃인데 오늘 입장 로그가 이미 있으면(다른 회차로 먼저 입장)") {
                 every { userClient.recordEntry(any()) } throws UnitTestSupport.feignReadTimeout()
                 stubTodayLog() returns oldLog()
@@ -599,6 +640,7 @@ class ScanEntryServiceImplSpec : BehaviorSpec() {
                 "연결 거부" to UnitTestSupport.feignConnectRefused(),
                 "5xx" to UnitTestSupport.feignServerError(),
                 "회로 열림" to circuitOpen,
+                "시간 예산 소진" to EntryScanBudgetExhausted(),
             ).forEach { (name, failure) ->
                 `when`("결과를 아는 실패($name)이면") {
                     every { userClient.recordEntry(any()) } throws failure
@@ -607,7 +649,7 @@ class ScanEntryServiceImplSpec : BehaviorSpec() {
                         shouldFailWith(HttpStatus.SERVICE_UNAVAILABLE, "유저 서비스를 잠시 사용할 수 없습니다.") { service.scan(expoId, codeReq) }
                         verify(exactly = 0) { userClient.getEntryStatus(any()) }
                         verify(exactly = 0) { entryLogService.recordEntry(any(), any(), any(), any(), any(), any()) }
-                        if (failure === circuitOpen) {
+                        if (failure === circuitOpen || failure is EntryScanBudgetExhausted) {
                             verify { fieldFence.finish(attemptId, false) }
                         } else {
                             verify(exactly = 0) { fieldFence.finish(attemptId, false) }

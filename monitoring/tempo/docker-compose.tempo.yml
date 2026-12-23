@@ -1,0 +1,36 @@
+# Grafana Tempo overlay (tempo/README.md). Joins the network of the running Expo-Monitoring stack.
+#   docker compose -f docker-compose.tempo.yml up -d tempo
+# No ports are published: Alloy sends to tempo:4317 and Grafana reads tempo:3200 on the monitoring network.
+services:
+  # The Tempo image runs as UID 10001, and Docker creates the named volume as root.
+  tempo-init:
+    image: busybox:1.37
+    user: root
+    entrypoint: ["chown", "10001:10001", "/var/tempo"]
+    network_mode: none
+    volumes:
+      - tempo-data:/var/tempo
+
+  tempo:
+    image: grafana/tempo:2.10.11
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./tempo.yml:/etc/tempo.yml:ro
+      - tempo-data:/var/tempo
+    depends_on:
+      tempo-init:
+        condition: service_completed_successfully
+    networks:
+      monitoring:
+    restart: unless-stopped
+    # Keeps a Tempo spike from taking memory from Loki and the services on the same host.
+    mem_limit: 1g
+
+volumes:
+  tempo-data:
+
+networks:
+  monitoring:
+    external: true
+    # compose project "expo-monitoring" + network "monitoring" in Expo-Monitoring/docker-compose.yml
+    name: ${MONITORING_NETWORK:-expo-monitoring_monitoring}

@@ -30,7 +30,7 @@ class AttendanceMetrics(
 
         private val serviceNames = mapOf("유저" to "user", "박람회" to "expo", "신청" to "application")
 
-        /** 다른 서비스 호출 한 번. `outcome`은 success, not_found, conflict, circuit_open, failure 중 하나다. */
+        /** 다른 서비스 호출 한 번. `outcome`은 success, not_found, conflict, circuit_open, budget_exhausted, failure 중 하나다. */
         fun recordDownstream(
             service: String,
             outcome: String,

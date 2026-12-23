@@ -35,6 +35,10 @@ The Expo log standard, shared by every service (Spring and Nest) so the shared L
   A client's `traceparent` is ignored and its `tracestate` is removed (the gateway is the edge; see
   `.claude/rules/gateway/security.md`). It sets `traceparent` to the gateway's own span (http-proxy forwards
   it, so the upstream service joins as a child) and sets `X-Trace-Id` on the response. Writing the
-  header is done by `W3CTraceContextPropagator` from `@opentelemetry/core` (no OTel SDK).
+  header is done by `W3CTraceContextPropagator` from `@opentelemetry/core`.
   Every line written while handling the request, the access log included, adds `traceId`.
+- Span export: when `OTLP_TRACING_ENDPOINT` holds an http(s) URL ending in `/v1/traces`, the OTel SDK starts before the app loads
+  and exports request spans over OTLP to Alloy, which forwards them to Tempo. Empty or unset means no export, so the variable
+  is optional. `TRACING_SAMPLING_PROBABILITY` (default `1.0`) sets a parent-based ratio sampler. The propagator never extracts, so a client still cannot choose the trace. The logged `traceId` must equal
+  the exported trace id. `/metrics` and `/health` make no spans. Server setup: `monitoring/tempo/README.md`.
 - Never log a JWT, key, header value, query string, or the Config Server body.

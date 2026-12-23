@@ -10,18 +10,24 @@ import {
 } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 
-// OpenTelemetry's W3C propagator parses and writes traceparent/tracestate. The SDK is not used.
+// OpenTelemetry's W3C propagator parses and writes traceparent/tracestate.
 const propagator = new W3CTraceContextPropagator();
 const storage = new AsyncLocalStorage<SpanContext>();
 
 /**
  * Creates the gateway's span from the incoming headers. A valid `traceparent`
  * is joined together with its `tracestate`, otherwise a new trace starts.
- * The span id is always new.
+ * The span id is always new. When span export is on (`start-tracing.ts`), the
+ * span the http instrumentation started for this request is used instead, so
+ * the logged traceId is the exported one.
  */
 export function createTraceContext(
   headers: Record<string, string | string[] | undefined> = {},
 ): SpanContext {
+  const active = trace.getActiveSpan()?.spanContext();
+  if (active !== undefined && trace.isSpanContextValid(active)) {
+    return active;
+  }
   const parent = trace.getSpanContext(
     propagator.extract(ROOT_CONTEXT, headers, defaultTextMapGetter),
   );

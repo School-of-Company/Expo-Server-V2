@@ -1,0 +1,69 @@
+{
+  "uid": "expo-trace",
+  "title": "Expo trace·Kafka 이벤트",
+  "tags": ["tempo", "loki", "kafka"],
+  "editable": true,
+  "schemaVersion": 39,
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      { "name": "loki", "label": "Loki", "type": "datasource", "query": "loki" },
+      { "name": "prometheus", "label": "Prometheus", "type": "datasource", "query": "prometheus" },
+      {
+        "name": "traceId",
+        "label": "traceId",
+        "type": "textbox",
+        "query": "",
+        "current": { "text": "", "value": "" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "logs",
+      "title": "traceId로 묶은 서비스 간 로그",
+      "description": "위 traceId 칸에 값을 넣으면 그 요청이 지나간 모든 서비스의 로그를 시간순으로 보여 줍니다. 비워 두면 traceId가 있는 로그를 모두 보여 줍니다. 로그의 traceId 링크를 누르면 Tempo에서 구간별 시간을 봅니다.",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 14 },
+      "datasource": { "type": "loki", "uid": "${loki}" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "${loki}" },
+          "queryType": "range",
+          "expr": "{level=~\".+\"} |= \"$traceId\" | json traceId=\"traceId\" | traceId != \"\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Ascending",
+        "enableLogDetails": true
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Kafka 이벤트 발행 수 (서비스·토픽·결과)",
+      "description": "kafka_events_published_total 카운터를 대시보드 기간 동안 합한 값입니다. trace가 아니라 Prometheus 카운터에서 셉니다.",
+      "gridPos": { "x": 0, "y": 14, "w": 24, "h": 10 },
+      "datasource": { "type": "prometheus", "uid": "${prometheus}" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${prometheus}" },
+          "expr": "sum by (service, topic, result) (increase(kafka_events_published_total[$__range]))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": { "excludeByName": { "Time": true }, "renameByName": { "Value": "발행 수" } }
+        }
+      ]
+    }
+  ]
+}

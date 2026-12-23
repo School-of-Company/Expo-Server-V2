@@ -28,5 +28,6 @@ paths:
   (default 90s + eviction), while requests to it fail with 502. That is why there is a
   `GatewayUpstream502Rate` alert besides `GatewayNoHealthyInstances`.
 - Poll load on Eureka: one lookup per routed app every 10s (16 services ≈ 1.6 req/s), separate
-  from the per-request lookup measured by `gateway_eureka_lookup_duration_seconds`.
+  from the request-path lookup measured by `gateway_eureka_lookup_duration_seconds`. That one counts
+  real lookups only: the instance list is cached for 2s, so about 0.5 per second per app at most while Eureka answers.
 - A failing metrics server or poller only logs; it never takes the gateway down.

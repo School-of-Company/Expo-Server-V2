@@ -442,16 +442,22 @@ class ReportApplicationTargetHttpTests {
     @Test
     fun `선택 배치 1000 전체 10000은 허용하고 초과는 부분 결과 없이 거절한다`() {
         jdbc.execute("TRUNCATE tb_program_session_application CASCADE")
-        jdbc.update(
-            "INSERT INTO tb_program_session_application " +
-                "(id, expo_id, program_type, program_id, group_id, participant_id, status, definition_snapshot, " +
-                "form_id, form_version, questions_snapshot, answers_snapshot, created_at) " +
-                "SELECT md5(n::text)::uuid, ?, 'STANDARD', 7, ?, n, 'CONFIRMED', '{\"title\":\"bulk\"}', " +
-                "?, 1, '[]', '{}', '2026-10-11T00:00:00Z' FROM generate_series(1, 10000) n",
-            expo,
-            group,
-            UUID.randomUUID(),
-        )
+        val formId = UUID.randomUUID()
+        // 커밋 때 행마다 도는 지연 트리거가 행사 전체를 다시 훑으므로, 한 번에 넣지 않고 100행씩 커밋한다.
+        for (start in 1..10000 step 100) {
+            jdbc.update(
+                "INSERT INTO tb_program_session_application " +
+                    "(id, expo_id, program_type, program_id, group_id, participant_id, status, definition_snapshot, " +
+                    "form_id, form_version, questions_snapshot, answers_snapshot, created_at) " +
+                    "SELECT md5(n::text)::uuid, ?, 'STANDARD', 7, ?, n, 'CONFIRMED', '{\"title\":\"bulk\"}', " +
+                    "?, 1, '[]', '{}', '2026-10-11T00:00:00Z' FROM generate_series(?, ?) n",
+                expo,
+                group,
+                formId,
+                start,
+                start + 99,
+            )
+        }
         val selectedIds =
             jdbc.query("SELECT id FROM tb_program_session_application ORDER BY id LIMIT 1000") { rs, _ ->
                 rs.getObject(1, UUID::class.java)

@@ -13,7 +13,8 @@ import java.time.Duration
  *
  * 404(없음)와 409(이미 있음)는 상대가 정상적으로 답한 것이라 실패로 세지 않는다. 존재하지 않는 id를 반복해서
  * 조회하거나 같은 입장을 다시 기록해도 회로가 열리지 않게 하기 위해서다. 이 예외는 무시 대상일 뿐 그대로
- * 호출자에게 던져지므로, 호출자가 "없음"과 "호출 실패(503)"를 직접 구분한다.
+ * 호출자에게 던져지므로, 호출자가 "없음"과 "호출 실패(503)"를 직접 구분한다. 입장 스캔의 시간 예산이 끝나 보내지 않은 호출
+ * ([EntryScanBudgetExhausted])도 상대의 실패가 아니라 세지 않는다.
  */
 @Configuration
 class ClientCircuitBreakerConfiguration {
@@ -50,8 +51,11 @@ class ClientCircuitBreakerConfiguration {
                     .slowCallDurationThreshold(Duration.ofMillis(SLOW_CALL_MILLIS))
                     .slowCallRateThreshold(SLOW_CALL_RATE_THRESHOLD)
                     .waitDurationInOpenState(Duration.ofSeconds(OPEN_SECONDS))
-                    .ignoreExceptions(FeignException.NotFound::class.java, FeignException.Conflict::class.java)
-                    .build(),
+                    .ignoreExceptions(
+                        FeignException.NotFound::class.java,
+                        FeignException.Conflict::class.java,
+                        EntryScanBudgetExhausted::class.java,
+                    ).build(),
             ).logStateTransitions()
 
     private companion object {

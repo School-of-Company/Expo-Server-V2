@@ -113,8 +113,12 @@ swagger:
 management:
   tracing:
     sampling:
-      # 기본값 0.1이면 새로 시작한 trace 대부분이 unsampled(플래그 00)로 넘어간다. exporter가 없어 span은 밖으로 나가지 않는다
-      probability: 1.0
+      # Boot 기본값 0.1이면 새로 시작한 trace 대부분이 unsampled(플래그 00)로 넘어간다. span은 OTLP_TRACING_ENDPOINT가 있을 때만 내보낸다(OtlpTracingConfig)
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  observations:
+    enable:
+      # @Scheduled 실행은 요청이 아니라 관측하지 않는다(span, 로그 traceId, tasks.scheduled.execution 메트릭 없음). /actuator 요청은 ActuatorObservationConfig가 거른다
+      tasks.scheduled: false
   metrics:
     distribution:
       # GC 일시 정지 p99를 구하려고 jvm_gc_pause_seconds에 고정 경계 10개(+Inf 포함 버킷 11개)를 둔다(Expo-Monitoring #34).

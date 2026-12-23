@@ -1,5 +1,6 @@
 import { EachMessageHandler } from 'kafkajs';
 import { createAppConfig } from '../../test/fixtures/app-config.fixture';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import { ExpoChangedConsumer } from './expo-changed.consumer';
 import { ExpoProjectionService } from './expo-projection.service';
 
@@ -69,12 +70,14 @@ describe('ExpoChangedConsumer', () => {
   const start = async (config = enabled) => {
     const fake = fakeKafka();
     const service = { apply: jest.fn().mockResolvedValue(true) };
+    const metrics = new MetricsProvider(config);
     await new ExpoChangedConsumer(
       config,
       fake.kafka as never,
       service as unknown as ExpoProjectionService,
+      metrics,
     ).onApplicationBootstrap();
-    return { ...fake, service };
+    return { ...fake, service, metrics };
   };
 
   it('기능이 꺼져 있으면 Kafka에 붙지 않는다', async () => {
@@ -150,7 +153,7 @@ describe('ExpoChangedConsumer', () => {
     ['형식이 틀린 메시지', { ...event, version: 'x' }],
     ['모르는 schemaVersion', { ...event, schemaVersion: 2 }],
   ])('%s는 반영하지 않고 바로 DLQ로 옮긴다', async (_, payload) => {
-    const { emit, producer, service } = await start();
+    const { emit, producer, service, metrics } = await start();
 
     await emit(payload);
 
@@ -166,6 +169,13 @@ describe('ExpoChangedConsumer', () => {
         }),
       ],
     });
+    expect(
+      await metrics.registry.getSingleMetricAsString(
+        'kafka_events_published_total',
+      ),
+    ).toContain(
+      'kafka_events_published_total{topic="expo.expo.changed.dlq",result="success"} 1',
+    );
   });
 
   it('반영 실패는 던져 재전달시키고 maxAttempts번째 실패에서 DLQ로 옮긴다', async () => {

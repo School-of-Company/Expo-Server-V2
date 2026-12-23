@@ -14,6 +14,7 @@ import team.startup.expo.domain.participation.entity.RegistrationOutboxEvent
 import team.startup.expo.domain.participation.presentation.dto.response.RegistrationCompletedEvent
 import team.startup.expo.domain.participation.presentation.dto.response.StandardParticipantCreatedEvent
 import team.startup.expo.domain.participation.repository.RegistrationOutboxEventRepository
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import team.startup.expo.global.kafka.RegistrationEventProperties
 import tools.jackson.core.JacksonException
 import tools.jackson.core.type.TypeReference
@@ -51,6 +52,7 @@ import java.util.concurrent.TimeUnit
 class RegistrationOutboxPublisher(
     private val registrationOutboxEventRepository: RegistrationOutboxEventRepository,
     private val kafkaTemplate: KafkaTemplate<String, String>,
+    private val kafkaPublishMetrics: KafkaPublishMetrics,
     private val jsonMapper: JsonMapper,
     private val properties: RegistrationEventProperties,
     private val transactionTemplate: TransactionTemplate,
@@ -186,7 +188,8 @@ class RegistrationOutboxPublisher(
         key: String,
         message: Any,
     ) {
-        kafkaTemplate.send(topic, key, jsonMapper.writeValueAsString(message)).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        val value = jsonMapper.writeValueAsString(message)
+        kafkaPublishMetrics.record(topic) { kafkaTemplate.send(topic, key, value).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
     }
 
     private companion object {

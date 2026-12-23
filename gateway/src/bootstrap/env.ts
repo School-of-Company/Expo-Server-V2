@@ -71,6 +71,32 @@ export function readMetricsBind(): MetricsBind {
   return { host, port };
 }
 
+export interface TracingEnv {
+  /** OTLP/HTTP traces URL (`http://<alloy-host>:4318/v1/traces`). Unset: no span export. */
+  endpoint?: string;
+  /** Share of new traces that are exported, 0 to 1. */
+  samplingProbability: number;
+}
+
+/** Span export. An empty value counts as unset, so neither variable is required. */
+export function readTracingEnv(): TracingEnv {
+  const endpoint = process.env.OTLP_TRACING_ENDPOINT?.trim() || undefined;
+  if (
+    endpoint !== undefined &&
+    !/^https?:$/.test(URL.parse(endpoint)?.protocol ?? '')
+  ) {
+    throw new Error('Invalid OTLP_TRACING_ENDPOINT: must be an http(s) URL');
+  }
+  const raw = process.env.TRACING_SAMPLING_PROBABILITY?.trim() || '1.0';
+  const samplingProbability = Number(raw);
+  if (!(samplingProbability >= 0 && samplingProbability <= 1)) {
+    throw new Error(
+      `Invalid TRACING_SAMPLING_PROBABILITY: ${raw} (must be 0 to 1)`,
+    );
+  }
+  return { endpoint, samplingProbability };
+}
+
 export interface LogEnv {
   level: string;
   /** Set only for the `local` profile: stdout is also mirrored to a file there. */

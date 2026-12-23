@@ -1,10 +1,11 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { Occupation } from '../../common/enums/occupation.enum.js';
+import { participantTypeSchema } from '../../common/enums/occupation.enum.js';
 import { submitSurveyAnswerSchema } from './submit-survey-answer.request.dto.js';
 
 /**
  * 공개 링크 설문 응답. 응답자를 식별하지 않으니 답변만 받고, 직업별로 나눠 볼 수 있게 직업은 반드시 받는다.
+ * 직업은 참가자 유형 코드라 운영자가 더한 유형(바이어 등)도 받는다. 익명 응답이라 박람회 목록에 있는지는 보지 않는다.
  *
  * 경품 추첨이 켜진 설문에서만 선택으로 전화번호를 받는다. 번호를 보내면 개인정보 수집 동의
  * (`personalInformationStatus`)도 함께 와야 한다. 번호 형식과 동의 여부는 서비스가 확인한다 — 추첨이 꺼진
@@ -13,7 +14,7 @@ import { submitSurveyAnswerSchema } from './submit-survey-answer.request.dto.js'
 export const submitPublicSurveyAnswerSchema = submitSurveyAnswerSchema
   .pick({ answers: true })
   .extend({
-    occupation: z.enum(Occupation),
+    occupation: participantTypeSchema,
     phoneNumber: z.string().optional(),
     personalInformationStatus: z.boolean().optional(),
   });

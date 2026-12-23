@@ -10,6 +10,7 @@ import { createAppConfig } from '../fixtures/app-config.fixture';
 import { APP_CONFIG } from '../../src/config/app-config.constants';
 import { ExpoNameProvider } from '../../src/common/expo-name.provider';
 import { KAFKA_CLIENT } from '../../src/kafka/kafka.constants';
+import { MetricsProvider } from '../../src/metrics/metrics.provider';
 import { SmsEventConsumer } from '../../src/sms/sms-event.consumer';
 import { SmsEventService } from '../../src/sms/sms-event.service';
 import { SmsEventGuard } from '../../src/sms/sms-event.guard';
@@ -321,6 +322,7 @@ export class CustomRuntime {
         ParticipantRegisteredConsumer,
         QrSmsService,
         QrSmsSentPublisher,
+        MetricsProvider,
         { provide: APP_CONFIG, useValue: this.config },
         { provide: KAFKA_CLIENT, useValue: this.kafka },
         { provide: SmsEventDedupeStore, useValue: this.store },
