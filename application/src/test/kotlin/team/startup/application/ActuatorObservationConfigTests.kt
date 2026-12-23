@@ -24,7 +24,10 @@ class ActuatorObservationConfigTests {
 
     @Test
     fun `부모가 없거나 no-op인 Spring Security 관측만 거르고 다른 관측은 그대로 둔다`() {
-        val registry = ObservationRegistry.create().apply { observationConfig().observationHandler(ObservationHandler<Observation.Context> { true }) }
+        val registry =
+            ObservationRegistry.create().apply {
+                observationConfig().observationHandler(ObservationHandler<Observation.Context> { true })
+            }
         val child = Observation.Context().apply { parentObservation = Observation.start("http.server.requests", registry) }
         val filteredChild = Observation.Context().apply { parentObservation = Observation.NOOP }
 
