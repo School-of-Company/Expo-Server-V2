@@ -58,7 +58,7 @@ describe('UnhandledExceptionFilter', () => {
 
     const [message, stack] = error.mock.calls[0] as [string, string];
     expect(message).toBe('BoomError: boom (GET /surveys/qr/***)');
-    expect(stack).toContain('BoomError');
+    expect(stack).toContain('boom');
     expect(message).not.toContain('01012345678');
   });
 

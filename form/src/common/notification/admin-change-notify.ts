@@ -1,11 +1,9 @@
 import {
-  applyDecorators,
   type CallHandler,
   type ExecutionContext,
   Injectable,
   type NestInterceptor,
   SetMetadata,
-  UseInterceptors,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
@@ -48,7 +46,7 @@ function describeChange(request: Request): string {
   ].join('\n');
 }
 
-/** 핸들러가 성공한 뒤에만 알린다. 응답을 기다리게 하지 않으며, 전송 실패는 클라이언트가 로그로 남긴다. */
+/** 전역 인터셉터. `@AdminChangeNotify`가 붙은 핸들러가 성공한 뒤에만 알린다. 응답을 기다리게 하지 않으며, 전송 실패는 클라이언트가 로그로 남긴다. */
 @Injectable()
 export class AdminChangeNotifyInterceptor implements NestInterceptor {
   constructor(
@@ -61,13 +59,13 @@ export class AdminChangeNotifyInterceptor implements NestInterceptor {
       ADMIN_CHANGE_ACTION,
       context.getHandler(),
     );
+    if (action === undefined) {
+      return next.handle();
+    }
+
     const request = context.switchToHttp().getRequest<Request>();
     return next.handle().pipe(
       tap(() => {
-        if (action === undefined) {
-          return;
-        }
-
         void this.discord.send({
           title: action,
           description: describeChange(request),
@@ -86,8 +84,5 @@ export class AdminChangeNotifyInterceptor implements NestInterceptor {
 // Nest의 `@Get`처럼 데코레이터는 PascalCase가 관례라 함수 이름 규칙을 적용하지 않는다.
 // eslint-disable-next-line @typescript-eslint/naming-convention
 export function AdminChangeNotify(action: string): MethodDecorator {
-  return applyDecorators(
-    SetMetadata(ADMIN_CHANGE_ACTION, action),
-    UseInterceptors(AdminChangeNotifyInterceptor),
-  );
+  return SetMetadata(ADMIN_CHANGE_ACTION, action);
 }
