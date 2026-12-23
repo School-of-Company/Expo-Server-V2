@@ -88,7 +88,7 @@ node load-test/run.mjs down --target ssh     # 정리
 - 단일 서버에서 코어를 나눠 경합을 통제하지만, 같은 호스트의 다른 컨테이너 영향을 완전히 없애지는 못합니다.
 - 백엔드는 합성 지연(기본 20ms + 최대 10ms 지터)을 가진 스텁이고 응답이 작습니다. 실제 서비스의 응답 크기·DB 지연은 반영되지 않습니다.
 - 로컬 모드의 Eureka는 스텁입니다 (lease·eviction·응답 캐시는 실제 기본값을 에뮬레이션).
-- 요청마다 Eureka를 조회하는 현재 구조(`nestjs-eureka`에 캐시 없음)의 비용이 오버헤드에 포함됩니다. `gateway_eureka_lookup_duration_seconds`로 따로 볼 수 있고, 후속 개선(조회 캐시)의 근거가 됩니다.
+- Gateway는 앱별 인스턴스 목록을 2초 캐시하므로, 캐시가 만료된 뒤 첫 조회의 비용만 오버헤드에 포함됩니다. `gateway_eureka_lookup_duration_seconds`는 실제 조회만 기록합니다. `RESULTS.md`의 기존 수치는 캐시 도입 전, 요청마다 조회하던 때의 값입니다.
 
 ## 파일
 

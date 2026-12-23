@@ -13,10 +13,35 @@ import { compileUpstreamPolicy, type UpstreamPolicy } from './upstream-policy';
 
 const MAX_LOGGED_REJECTIONS = 1000;
 
+// Short next to Eureka's own ~30s response cache, so it adds little staleness.
+export const INSTANCE_CACHE_TTL_MS = 2_000;
+// How long the last answer may stand in for a Eureka that fails or hangs.
+export const MAX_STALE_MS = 30_000;
+// A healthy lookup takes milliseconds (load-test/RESULTS.md). Past this the
+// last answer is used and the lookup goes on in the background, so a hanging
+// Eureka does not hold every request for its 5s timeout.
+export const LOOKUP_WAIT_MS = 200;
+
+/** What is known about one app. Times are `performance.now()` (monotonic). */
+interface InstanceCache {
+  instances: EurekaInstance[];
+  fetchedAt: number;
+  failedAt: number;
+  error?: Error;
+  staleLogged: boolean;
+  /** The running lookup. `brief` also ends after LOOKUP_WAIT_MS. */
+  lookup?: { done: Promise<void>; brief: Promise<void> };
+}
+
+function ageOf(since: number): number {
+  return performance.now() - since;
+}
+
 @Injectable()
 export class LoadBalancerService {
   private readonly logger = new Logger(LoadBalancerService.name);
   private readonly cursors = new Map<string, number>();
+  private readonly caches = new Map<string, InstanceCache>();
   private readonly policy: UpstreamPolicy;
   // Warn once per rejected address, not once per request.
   private readonly loggedRejections = new Set<string>();
@@ -33,10 +58,11 @@ export class LoadBalancerService {
   }
 
   /**
-   * Resolves one healthy instance URL for `appName` via round-robin. No
-   * caching — a fresh `getInstances()` call every time, per the org's
-   * fail-fast philosophy. Instances that recently refused or timed out a
-   * connection are skipped, unless that would leave none (see `reachable`).
+   * Resolves one healthy instance URL for `appName` via round-robin. Only
+   * the raw instance list is cached (see `instancesOf`); the upstream policy,
+   * the quarantine and the choice itself run on every call. Instances that
+   * recently refused or timed out a connection are skipped, unless that would
+   * leave none (see `reachable`).
    */
   async pickInstanceUrl(appName: string): Promise<string> {
     const urls = await this.candidateUrls(appName);
@@ -78,16 +104,7 @@ export class LoadBalancerService {
   }
 
   private async candidateUrls(appName: string): Promise<string[]> {
-    const startedAt = process.hrtime.bigint();
-    let instances: EurekaInstance[];
-    try {
-      instances = await this.eureka.getInstances(appName);
-    } catch (err) {
-      this.recordLookup(appName, startedAt, false);
-      throw new EurekaLookupError(appName, err as Error);
-    }
-    this.recordLookup(appName, startedAt, true);
-
+    const instances = await this.instancesOf(appName);
     const healthy = this.allowedInstances(appName, healthyInstances(instances));
     if (healthy.length === 0) {
       throw new NoHealthyInstanceError(appName);
@@ -97,6 +114,93 @@ export class LoadBalancerService {
       appName,
       healthy.map((i) => `http://${i.ipAddr}:${i.port}`),
     );
+  }
+
+  /**
+   * The raw instance list, from the cache when it is fresh. The previous answer
+   * is used only when the lookup fails or outlasts LOOKUP_WAIT_MS, and only up
+   * to MAX_STALE_MS after the last successful lookup.
+   */
+  private async instancesOf(appName: string): Promise<EurekaInstance[]> {
+    let cache = this.caches.get(appName);
+    if (!cache) {
+      cache = {
+        instances: [],
+        fetchedAt: -Infinity,
+        failedAt: -Infinity,
+        staleLogged: false,
+      };
+      this.caches.set(appName, cache);
+    }
+    if (ageOf(cache.fetchedAt) < INSTANCE_CACHE_TTL_MS) return cache.instances;
+
+    const usable = ageOf(cache.fetchedAt) <= MAX_STALE_MS;
+    // The last lookup just failed: do not repeat it for every request.
+    if (usable && ageOf(cache.failedAt) < INSTANCE_CACHE_TTL_MS) {
+      return this.staleInstances(appName, cache);
+    }
+
+    const lookup = (cache.lookup ??= this.startLookup(appName, cache));
+    if (usable) await lookup.brief;
+    if (ageOf(cache.fetchedAt) > MAX_STALE_MS) await lookup.done;
+
+    if (ageOf(cache.fetchedAt) < INSTANCE_CACHE_TTL_MS) return cache.instances;
+    if (ageOf(cache.fetchedAt) <= MAX_STALE_MS) {
+      return this.staleInstances(appName, cache);
+    }
+    throw new EurekaLookupError(
+      appName,
+      cache.error ?? new Error('no usable answer'),
+    );
+  }
+
+  private startLookup(
+    appName: string,
+    cache: InstanceCache,
+  ): NonNullable<InstanceCache['lookup']> {
+    const done = this.refresh(appName, cache).finally(() => {
+      cache.lookup = undefined;
+    });
+    const wait = new Promise<void>((resolve) => {
+      setTimeout(resolve, LOOKUP_WAIT_MS).unref();
+    });
+    return { done, brief: Promise.race([done, wait]) };
+  }
+
+  /**
+   * Never rejects (the outcome goes into `cache`), so a lookup nobody waits
+   * for any more cannot become an unhandled rejection.
+   */
+  private async refresh(appName: string, cache: InstanceCache): Promise<void> {
+    const startedAt = process.hrtime.bigint();
+    let ok = false;
+    try {
+      cache.instances = await this.eureka.getInstances(appName);
+      cache.fetchedAt = performance.now();
+      cache.staleLogged = false;
+      ok = true;
+    } catch (err) {
+      cache.error = err as Error;
+      cache.failedAt = performance.now();
+    }
+    this.recordLookup(appName, startedAt, ok);
+  }
+
+  /** Warns once until the next successful lookup, not once per request. */
+  private staleInstances(
+    appName: string,
+    cache: InstanceCache,
+  ): EurekaInstance[] {
+    if (!cache.staleLogged) {
+      cache.staleLogged = true;
+      const reason = cache.lookup
+        ? `no answer within ${LOOKUP_WAIT_MS}ms`
+        : cache.error?.message;
+      this.logger.warn(
+        `Eureka lookup for ${appName} failed (${reason}), using the last known instances for up to ${MAX_STALE_MS / 1000}s`,
+      );
+    }
+    return cache.instances;
   }
 
   /**

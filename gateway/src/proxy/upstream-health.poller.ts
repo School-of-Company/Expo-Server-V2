@@ -17,8 +17,8 @@ export const UPSTREAM_POLL_INTERVAL_MS = 10_000;
  * reflected). It is the only writer of that gauge.
  *
  * It calls Eureka directly and deliberately does not touch the
- * `gateway_eureka_lookup_*` metrics, which describe the per-request lookup
- * cost. A failing poll only logs: observability must never take the gateway
+ * `gateway_eureka_lookup_*` metrics, which describe the request-path
+ * lookup cost. A failing poll only logs: observability must never take the gateway
  * down. Load on Eureka: one lookup per routed app every 10s (16 services ≈
  * 1.6 req/s).
  */
