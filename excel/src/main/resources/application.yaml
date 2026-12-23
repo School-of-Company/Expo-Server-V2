@@ -58,6 +58,16 @@ clients:
     internal-token: ${FORM_INTERNAL_TOKEN:}
 
 management:
+  endpoint:
+    health:
+      # 배포 헬스체크용 /actuator/health/liveness, /actuator/health/readiness를 더한다. 이 서비스는 DB가 없어 프로세스 상태만 본다
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
   tracing:
     sampling:
       # Boot 기본값 0.1이면 새로 시작한 trace 대부분이 unsampled(플래그 00)로 넘어간다. span은 OTLP_TRACING_ENDPOINT가 있을 때만 내보낸다(OtlpTracingConfig)

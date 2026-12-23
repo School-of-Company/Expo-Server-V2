@@ -11,3 +11,6 @@ docs
 load-test/results
 load-test/.tmp
 *.md
+test
+Dockerfile
+docker-compose*.yml

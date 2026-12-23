@@ -79,3 +79,30 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+
+  # 베이스 이미지 digest 갱신(DevOps 인수인계: 베이스 이미지는 digest로 고정하고 dependabot이 갱신한다).
+  # 다른 항목과 달리 보안 업데이트만이 아니라 digest가 바뀔 때마다 PR을 연다. 서비스 11개를 PR 하나로 묶는다.
+  - package-ecosystem: "docker"
+    directories:
+      - "/user"
+      - "/expo"
+      - "/application"
+      - "/attendance"
+      - "/excel"
+      - "/spo"
+      - "/config"
+      - "/gateway"
+      - "/notification"
+      - "/form"
+      - "/monitoring/digest-rs"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: "[global] "
+    labels:
+      - "dependencies"
+    groups:
+      docker-base-images:
+        patterns:
+          - "*"
