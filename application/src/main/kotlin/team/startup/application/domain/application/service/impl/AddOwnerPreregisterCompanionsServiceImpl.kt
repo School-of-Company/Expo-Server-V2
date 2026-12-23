@@ -32,10 +32,6 @@ class AddOwnerPreregisterCompanionsServiceImpl(
             throw RegistrationRequestRejectedException("같은 동행자를 두 번 입력했습니다.")
         }
         val party = gateway.managedParty(command.expoId, command.sessionId)
-        CompanionAnswers.requireParticipantTypes(
-            command.companions.map { it.path("occupation").asString() },
-            gateway.participantTypes(command.expoId.toString()),
-        )
         val added = workflow.addCompanions(command.expoId, applicationId, party, command.companions, command.idempotencyKey)
         return OwnerPreregisterCompanionsResult(applicationId.toString(), added.participantIds, added.status, added.position)
     }
