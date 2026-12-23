@@ -6,19 +6,10 @@ import tools.jackson.databind.JsonNode
 
 /** 사전등록 동행자 답변 규칙. 최초 일행 신청과 동행자 추가(#169)가 같은 검증을 쓴다. */
 internal object CompanionAnswers {
-    val occupations =
-        setOf(
-            "KINDERGARTEN_STUDENT",
-            "ELEMENTARY_STUDENT",
-            "MIDDLE_SCHOOL_STUDENT",
-            "HIGH_SCHOOL_STUDENT",
-            "SCHOOL_STAFF",
-            "PARENT",
-            "GENERAL",
-            "TEACHER",
-            "PRE_SERVICE_TEACHER",
-        )
     val regions = setOf("GWANGJU", "JEONNAM", "OTHER")
+
+    /** User가 받는 직업(참가자 유형) 값의 최대 길이. */
+    const val MAX_OCCUPATION_LENGTH = 30
 
     /** 대표자를 포함한 일행 최대 인원. User도 같은 상한을 누적으로 적용한다. */
     const val MAX_PARTY = 5
@@ -39,9 +30,7 @@ internal object CompanionAnswers {
         val name = text("name")?.trim()
         if (name.isNullOrEmpty() || name.length > 10) badRequest("동행자 이름은 1~10자여야 합니다.")
         val occupation = text("occupation")
-        if (occupation !in occupations) {
-            badRequest("동행자 직업이 올바르지 않습니다.")
-        }
+        if (occupation.isNullOrBlank() || occupation.length > MAX_OCCUPATION_LENGTH) badRequest("동행자 직업이 올바르지 않습니다.")
         if (text("region") !in regions) badRequest("동행자 지역이 올바르지 않습니다.")
         if (occupation in setOf("TEACHER", "PRE_SERVICE_TEACHER")) {
             val school = text("school")?.trim()
@@ -62,6 +51,14 @@ internal object CompanionAnswers {
                 .trim()
                 .takeIf(String::isNotEmpty),
         )
+
+    /** 동행자 직업은 박람회의 참가자 유형([RegistrationGateway.participantTypes])이어야 한다(#87). [validate]를 통과한 답변에 쓴다. */
+    fun requireParticipantTypes(
+        occupations: Collection<String>,
+        participantTypes: Set<String>,
+    ) {
+        if (!participantTypes.containsAll(occupations)) badRequest("동행자 직업이 올바르지 않습니다.")
+    }
 
     private fun badRequest(message: String): Nothing = throw RegistrationRequestRejectedException(message, "ANSWER_INVALID")
 }
