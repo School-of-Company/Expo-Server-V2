@@ -11,7 +11,6 @@ templates:
       **service** `{{ .Labels.service }}`
       **exception** `{{ or .Labels.exception "-" }}`
       **path** `{{ or .Labels.path "-" }}`
-      **traceId** `{{ or .Labels.traceId "-" }}`
       **sample** `{{ .Labels.error }}`
       **count(1m)** {{ index .Values "B" }}
       {{ end }}{{ end }}

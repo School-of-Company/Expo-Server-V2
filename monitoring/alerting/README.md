@@ -19,7 +19,7 @@
 
 ## 규칙 내용
 
-- 쿼리: `{level="ERROR"}` 로그를 JSON으로 읽고 `service`, `exception`, `path`, `traceId`, `error` 라벨로 셉니다.
+- 쿼리: `{level="ERROR"}` 로그를 JSON으로 읽고 `service`, `exception`, `path`, `error` 라벨로 셉니다. `traceId`는 요청마다 다르므로 라벨에 넣지 않습니다. traceId는 샘플 로그 줄에서 봅니다.
   - `exception`: `stack_trace`의 첫 토큰(예외 클래스).
   - `path`: 접근 로그 `<METHOD> <path> status: <code>`의 경로.
   - `error`: 예외 클래스. 없으면 메시지 앞 120자이고 숫자는 `N`으로 바꿉니다. 알림의 sample 줄입니다.

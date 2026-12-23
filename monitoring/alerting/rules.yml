@@ -35,7 +35,7 @@ groups:
               # exception: first token of stack_trace. path: from the access line "<METHOD> <path> status: <code>".
               # error: exception class, else the message with digits replaced. QR tokens in paths are masked.
               expr: |
-                sum by (service, error, exception, path, traceId) (
+                sum by (service, error, exception, path) (
                   count_over_time(
                     {level="ERROR"}
                       !~ `ExternalServiceUnavailableException|ProgramFormReservationUnavailableException`
