@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { ConfigService } from '@nestjs/config';
-import type { DicoshotService } from 'dicoshot-nest';
+import type { DiscordWebhookClient } from '../common/notification/discord-webhook.client.js';
 import type { Kafka } from 'kafkajs';
 import { SurveyDrawResultEntity } from './entities/survey-draw-result.entity.js';
 import { SurveyDrawResultRelayService } from './survey-draw-result-relay.service.js';
@@ -24,7 +24,7 @@ const result = (id: string, drawNumber: number) =>
 describe('SurveyDrawResultRelayService', () => {
   let producer: { connect: Mock; disconnect: Mock; send: Mock };
   let store: { relayUnpublished: Mock };
-  let dicoshot: { sendCustom: Mock };
+  let discord: { send: Mock };
   let configValues: Map<string, unknown>;
   /** 설정은 생성할 때 한 번 읽으므로, 설정을 바꾼 테스트는 서비스를 다시 만든다. */
   let build: () => SurveyDrawResultRelayService;
@@ -60,7 +60,7 @@ describe('SurveyDrawResultRelayService', () => {
     store = {
       relayUnpublished: vi.fn(storeRunning([result('a', 30)])),
     };
-    dicoshot = { sendCustom: vi.fn().mockResolvedValue(true) };
+    discord = { send: vi.fn().mockResolvedValue(true) };
     configValues = new Map<string, unknown>([
       ['KAFKA_SMS_REQUESTED_TOPIC', 'notification.sms.requested'],
     ]);
@@ -81,7 +81,7 @@ describe('SurveyDrawResultRelayService', () => {
         { producer: () => producer } as unknown as Kafka,
         config as unknown as ConfigService,
         store as unknown as SurveyDrawResultStore,
-        dicoshot as unknown as DicoshotService,
+        discord as unknown as DiscordWebhookClient,
       );
     service = build();
   });
@@ -173,7 +173,7 @@ describe('SurveyDrawResultRelayService', () => {
 
       await service.relay();
 
-      expect(dicoshot.sendCustom).not.toHaveBeenCalled();
+      expect(discord.send).not.toHaveBeenCalled();
     });
 
     it('상한에 닿은 실패는 사람이 볼 수 있게 알리고, 전화번호는 싣지 않는다', async () => {
@@ -183,8 +183,8 @@ describe('SurveyDrawResultRelayService', () => {
 
       await service.relay();
 
-      expect(dicoshot.sendCustom).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(dicoshot.sendCustom.mock.calls[0])).not.toContain(
+      expect(discord.send).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(discord.send.mock.calls[0])).not.toContain(
         '01012345678',
       );
     });
@@ -193,7 +193,7 @@ describe('SurveyDrawResultRelayService', () => {
       configValues.set('SURVEY_DRAW_RESULT_MAX_RETRY_COUNT', 1);
       service = build();
       store.relayUnpublished.mockResolvedValue([failure(1)]);
-      dicoshot.sendCustom.mockRejectedValue(new Error('discord down'));
+      discord.send.mockRejectedValue(new Error('discord down'));
 
       await expect(service.relay()).resolves.toBeUndefined();
     });

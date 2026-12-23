@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { DicoshotService } from 'dicoshot-nest';
+import { DiscordWebhookClient } from '../common/notification/discord-webhook.client.js';
 import { runExclusive } from '../database/advisory-lock.js';
 import {
   USER_CLIENT,
@@ -66,7 +66,7 @@ const emptySummary = (): ReconcileSummary => ({
  * - 한 번에 점검하는 상한에 걸리거나 장애로 멈추면, 다음 점검은 마지막으로 확인한 기록 다음부터
  *   이어서 본다. 끝까지 훑으면 다음 점검은 처음부터 다시 본다. 이 위치는 DB 한 행
  *   (`survey_answer_reconcile_cursor`)에 둬서, 재시작하거나 점검을 맡는 인스턴스가 바뀌어도 이어진다.
- * - 알림이 필요한 결과는 Discord와 별개로 항상 오류 로그로도 남긴다. 웹훅이 설정되지 않으면 Dicoshot은
+ * - 알림이 필요한 결과는 Discord와 별개로 항상 오류 로그로도 남긴다. 웹훅이 설정되지 않으면 Discord 클라이언트는
  *   보내지 않고도 성공으로 돌아오기 때문이다.
  *
  * 유저 서비스의 처리 결과 조회 API(Expo-User-Server#11)가 배포되기 전에는 아직 없는 경로의 404가
@@ -87,7 +87,7 @@ export class SurveyAnswerReconcileService {
     private readonly config: ConfigService,
     private readonly store: SurveyAnswerSubmissionStore,
     @Inject(USER_CLIENT) private readonly userClient: UserClient,
-    private readonly dicoshot: DicoshotService,
+    private readonly discord: DiscordWebhookClient,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -288,7 +288,7 @@ export class SurveyAnswerReconcileService {
   }
 
   private async alert(summary: ReconcileSummary): Promise<void> {
-    // 웹훅이 없으면 Dicoshot은 보내지 않고도 성공으로 돌아온다. 오류 로그로 이미 남겼으니 부르지 않는다.
+    // 웹훅이 없으면 Discord 클라이언트는 보내지 않고도 성공으로 돌아온다. 오류 로그로 이미 남겼으니 부르지 않는다.
     if (!this.isWebhookConfigured()) {
       return;
     }
@@ -303,7 +303,7 @@ export class SurveyAnswerReconcileService {
         : undefined,
     ].filter((note) => note !== undefined);
 
-    const delivered = await this.dicoshot.sendCustom({
+    const delivered = await this.discord.send({
       title: '설문 답변 접수 확인 필요',
       description: [
         '재발행 상한을 넘긴 설문 답변 접수 기록이 있습니다. 미처리 건은 README의 "설문 답변 접수 복구" 절차로 다시 보낼지 판단하세요.',

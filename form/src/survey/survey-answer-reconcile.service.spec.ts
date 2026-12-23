@@ -80,7 +80,7 @@ describe('SurveyAnswerReconcileService', () => {
     findSurveyAnswerResult: Mock;
     countRegisteredParticipants: Mock;
   };
-  let dicoshot: { sendCustom: Mock };
+  let discord: { send: Mock };
   let service: SurveyAnswerReconcileService;
   let errorLog: MockInstance<Logger['error']>;
   let db: ReturnType<typeof cursorDb>;
@@ -90,7 +90,7 @@ describe('SurveyAnswerReconcileService', () => {
       configWith(env),
       store as unknown as SurveyAnswerSubmissionStore,
       userClient,
-      dicoshot as never,
+      discord as never,
       db as never,
     );
 
@@ -105,7 +105,7 @@ describe('SurveyAnswerReconcileService', () => {
   };
 
   const sentAlert = () =>
-    dicoshot.sendCustom.mock.calls[0]?.[0] as {
+    discord.send.mock.calls[0]?.[0] as {
       description: string;
       fields: Array<{ name: string; value: string }>;
     };
@@ -121,7 +121,7 @@ describe('SurveyAnswerReconcileService', () => {
       findSurveyAnswerResult: vi.fn(),
       countRegisteredParticipants: vi.fn(),
     };
-    dicoshot = { sendCustom: vi.fn().mockResolvedValue(true) };
+    discord = { send: vi.fn().mockResolvedValue(true) };
     db = cursorDb();
     errorLog = vi
       .spyOn(Logger.prototype, 'error')
@@ -157,7 +157,7 @@ describe('SurveyAnswerReconcileService', () => {
     await expect(service.reconcile()).resolves.toMatchObject({ checked: 0 });
 
     expect(userClient.findSurveyAnswerResult).not.toHaveBeenCalled();
-    expect(dicoshot.sendCustom).not.toHaveBeenCalled();
+    expect(discord.send).not.toHaveBeenCalled();
   });
 
   it('저장됐다고 답하면 STORED로 반영하고, 사유가 와도 남기지 않는다', async () => {
@@ -175,7 +175,7 @@ describe('SurveyAnswerReconcileService', () => {
       null,
     );
     expect(summary.applied).toBe(1);
-    expect(dicoshot.sendCustom).not.toHaveBeenCalled();
+    expect(discord.send).not.toHaveBeenCalled();
   });
 
   it('거절됐다고 답하면 사유와 함께 REJECTED를 반영한다', async () => {
@@ -434,7 +434,7 @@ describe('SurveyAnswerReconcileService', () => {
       const logged = String(errorLog.mock.calls[0]?.[0]);
       expect(logged).toContain('event-1');
       expect(logged).not.toContain('웹훅 미설정');
-      expect(dicoshot.sendCustom).toHaveBeenCalledTimes(1);
+      expect(discord.send).toHaveBeenCalledTimes(1);
     });
 
     it('웹훅이 없으면 Discord는 부르지 않고, 미설정이라고 오류 로그에 남긴다', async () => {
@@ -447,13 +447,13 @@ describe('SurveyAnswerReconcileService', () => {
       const logged = String(errorLog.mock.calls[0]?.[0]);
       expect(logged).toContain('event-1');
       expect(logged).toContain('Discord 웹훅 미설정');
-      expect(dicoshot.sendCustom).not.toHaveBeenCalled();
+      expect(discord.send).not.toHaveBeenCalled();
     });
 
     it('Discord 전송이 실패하면 오류 로그를 남긴다', async () => {
       givenExhausted(rows('event-1'));
       userClient.findSurveyAnswerResult.mockResolvedValue(null);
-      dicoshot.sendCustom.mockResolvedValue(false);
+      discord.send.mockResolvedValue(false);
 
       await service.reconcile();
 

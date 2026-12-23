@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { DicoshotService } from 'dicoshot-nest';
+import { DiscordWebhookClient } from '../common/notification/discord-webhook.client.js';
 import { Kafka, Producer } from 'kafkajs';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants.js';
 import { getMetricsRuntime } from '../metrics/metrics-runtime.js';
@@ -41,7 +41,7 @@ export class SurveyDrawResultRelayService
     @Inject(KAFKA_CLIENT) kafka: Kafka,
     config: ConfigService,
     private readonly store: SurveyDrawResultStore,
-    private readonly dicoshot: DicoshotService,
+    private readonly discord: DiscordWebhookClient,
   ) {
     this.producer = kafka.producer();
     // 잘못된 값이면 기동 때 거부한다. 주기마다 읽으면 앱은 뜨고 당첨 문자만 조용히 멈춘다.
@@ -101,7 +101,7 @@ export class SurveyDrawResultRelayService
     maxRetryCount: number,
   ): Promise<void> {
     try {
-      await this.dicoshot.sendCustom({
+      await this.discord.send({
         title: '경품 당첨 문자 발행 포기',
         description: `당첨 결과 발행이 ${maxRetryCount}회 연속 실패해 더 이상 자동으로 보내지 않습니다. 원인을 해결한 뒤 \`retry_count\`를 0으로 되돌리면 다시 발행됩니다.`,
         color: 'warning',

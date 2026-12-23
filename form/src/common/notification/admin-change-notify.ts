@@ -1,5 +1,18 @@
+import {
+  applyDecorators,
+  type CallHandler,
+  type ExecutionContext,
+  Injectable,
+  type NestInterceptor,
+  SetMetadata,
+  UseInterceptors,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { DicoshotNotify } from 'dicoshot-nest';
+import { type Observable, tap } from 'rxjs';
+import { DiscordWebhookClient } from './discord-webhook.client.js';
+
+const ADMIN_CHANGE_ACTION = 'admin-change-notify:action';
 
 /** Gateway가 검증한 토큰에서 꺼내 백엔드로 넘기는 요청자 헤더. */
 const USER_ID_HEADER = 'x-user-id';
@@ -35,17 +48,46 @@ function describeChange(request: Request): string {
   ].join('\n');
 }
 
+/** 핸들러가 성공한 뒤에만 알린다. 응답을 기다리게 하지 않으며, 전송 실패는 클라이언트가 로그로 남긴다. */
+@Injectable()
+export class AdminChangeNotifyInterceptor implements NestInterceptor {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly discord: DiscordWebhookClient,
+  ) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const action = this.reflector.get<string | undefined>(
+      ADMIN_CHANGE_ACTION,
+      context.getHandler(),
+    );
+    const request = context.switchToHttp().getRequest<Request>();
+    return next.handle().pipe(
+      tap(() => {
+        if (action === undefined) {
+          return;
+        }
+
+        void this.discord.send({
+          title: action,
+          description: describeChange(request),
+        });
+      }),
+    );
+  }
+}
+
 /**
  * 관리자가 데이터를 바꾸는 API가 성공했을 때 "누가 뭘 했는지"를 Discord로 알린다. 실패한 요청은 알리지 않는다
- * (처리되지 않은 예외는 Dicoshot 전역 필터가 따로 알린다). 컨트롤러 메서드에 붙이면 된다.
+ * (처리되지 않은 예외는 ERROR 로그로 남고 Grafana 알림이 따로 알린다). 컨트롤러 메서드에 붙이면 된다.
  *
  * @param action 알림 제목에 쓸 행위 (예: `폼 생성`)
  */
 // Nest의 `@Get`처럼 데코레이터는 PascalCase가 관례라 함수 이름 규칙을 적용하지 않는다.
 // eslint-disable-next-line @typescript-eslint/naming-convention
 export function AdminChangeNotify(action: string): MethodDecorator {
-  return DicoshotNotify({
-    title: action,
-    description: (args) => describeChange(args[0] as Request),
-  });
+  return applyDecorators(
+    SetMetadata(ADMIN_CHANGE_ACTION, action),
+    UseInterceptors(AdminChangeNotifyInterceptor),
+  );
 }
