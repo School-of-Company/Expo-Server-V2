@@ -3,7 +3,12 @@ import type { OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { collectDefaultMetrics, Histogram, Registry } from 'prom-client';
+import {
+  collectDefaultMetrics,
+  Counter,
+  Histogram,
+  Registry,
+} from 'prom-client';
 import type { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/app-config.constants';
 
@@ -20,6 +25,8 @@ let runtimeCollected = false;
 export class MetricsProvider implements OnModuleInit, OnApplicationShutdown {
   readonly registry = new Registry();
   private readonly duration: Histogram<'method' | 'status' | 'uri'>;
+  // Only topic and result: Prometheus adds `service` from the Eureka scrape target.
+  private readonly kafkaPublished: Counter<'topic' | 'result'>;
   private server?: Server;
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
@@ -30,6 +37,37 @@ export class MetricsProvider implements OnModuleInit, OnApplicationShutdown {
       buckets: [...LATENCY_BUCKETS],
       registers: [this.registry],
     });
+    this.kafkaPublished = new Counter({
+      name: 'kafka_events_published_total',
+      help: 'Kafka publishes by topic and result (success or failure)',
+      labelNames: ['topic', 'result'],
+      registers: [this.registry],
+    });
+    // A series first seen at 1 is missed by `increase()`, so every topic sent to starts at 0.
+    const { kafka, expoProjection } = config;
+    for (const topic of [
+      kafka.topics.qrSmsSent,
+      kafka.topics.smsDeadLetter,
+      expoProjection.deadLetterTopic,
+    ]) {
+      for (const result of ['success', 'failure']) {
+        this.kafkaPublished.inc({ topic, result }, 0);
+      }
+    }
+  }
+
+  /** Runs one Kafka publish and counts its result for the topic. A failure is rethrown. */
+  async countPublish(
+    topic: string,
+    publish: () => Promise<unknown>,
+  ): Promise<void> {
+    try {
+      await publish();
+    } catch (error) {
+      this.kafkaPublished.inc({ topic, result: 'failure' });
+      throw error;
+    }
+    this.kafkaPublished.inc({ topic, result: 'success' });
   }
 
   get address(): AddressInfo | undefined {

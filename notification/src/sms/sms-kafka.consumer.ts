@@ -14,6 +14,7 @@ import {
 import { ZodType } from 'zod';
 import { parseKafkaJson } from '../common/kafka-json';
 import { AppConfig } from '../config/app-config';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import { SmsEventGuard } from './sms-event.guard';
 import { countsTowardDeadLetter, SmsDeliveryUnknownError } from './sms-errors';
 
@@ -40,6 +41,7 @@ export abstract class SmsKafkaConsumer<T extends { eventId: string }>
     groupId: string,
     protected readonly config: AppConfig,
     private readonly guard: SmsEventGuard,
+    private readonly metrics: MetricsProvider,
   ) {
     this.consumer = kafka.consumer({ groupId });
     this.producer = kafka.producer({
@@ -219,16 +221,19 @@ export abstract class SmsKafkaConsumer<T extends { eventId: string }>
     partition: number,
     headers: Record<string, string> = {},
   ): Promise<void> {
-    await this.producer.send({
-      topic: this.config.kafka.topics.smsDeadLetter,
-      messages: [
-        {
-          key: message.key,
-          value: message.value,
-          headers: { 'x-source-topic': this.topic, ...headers },
-        },
-      ],
-    });
+    const deadLetterTopic = this.config.kafka.topics.smsDeadLetter;
+    await this.metrics.countPublish(deadLetterTopic, () =>
+      this.producer.send({
+        topic: deadLetterTopic,
+        messages: [
+          {
+            key: message.key,
+            value: message.value,
+            headers: { 'x-source-topic': this.topic, ...headers },
+          },
+        ],
+      }),
+    );
     // 기록이 실패해도 원본은 DLQ에 있다. 재전달되면 DLQ에 한 번 더 들어갈 뿐이라 처리를 막지 않는다.
     await this.guard
       .markDeadLettered(this.topic, partition, message.offset)

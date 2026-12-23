@@ -8,6 +8,7 @@ import { Kafka, Partitioners, Producer } from 'kafkajs';
 import { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/app-config.constants';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import { ParticipationType } from './participation-type';
 
 export interface QrSmsSentEvent {
@@ -25,6 +26,7 @@ export class QrSmsSentPublisher implements OnModuleInit, OnApplicationShutdown {
   constructor(
     @Inject(KAFKA_CLIENT) kafka: Kafka,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly metrics: MetricsProvider,
   ) {
     this.producer = kafka.producer({
       createPartitioner: Partitioners.LegacyPartitioner,
@@ -40,9 +42,12 @@ export class QrSmsSentPublisher implements OnModuleInit, OnApplicationShutdown {
   }
 
   async publish(event: QrSmsSentEvent): Promise<void> {
-    await this.producer.send({
-      topic: this.config.kafka.topics.qrSmsSent,
-      messages: [{ key: event.eventId, value: JSON.stringify(event) }],
-    });
+    const topic = this.config.kafka.topics.qrSmsSent;
+    await this.metrics.countPublish(topic, () =>
+      this.producer.send({
+        topic,
+        messages: [{ key: event.eventId, value: JSON.stringify(event) }],
+      }),
+    );
   }
 }

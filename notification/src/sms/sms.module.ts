@@ -5,6 +5,7 @@ import { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/app-config.constants';
 import { ExpoFeaturePolicyProvider } from '../common/expo-feature-policy.provider';
 import { ExpoNameProvider } from '../common/expo-name.provider';
+import { MetricsModule } from '../metrics/metrics.module';
 import { KakaoSenderProvider } from './kakao-sender.provider';
 import { ParticipantNamesProvider } from './participant-names.provider';
 import { ParticipantNoticeProvider } from './participant-notice.provider';
@@ -22,7 +23,7 @@ import { SOLAPI_CLIENT } from './sms.constants';
 import { SmsController } from './sms.controller';
 
 @Module({
-  imports: [ExpoProjectionModule],
+  imports: [ExpoProjectionModule, MetricsModule],
   controllers: [SmsController],
   providers: [
     {
