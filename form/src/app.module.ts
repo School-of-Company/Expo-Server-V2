@@ -7,6 +7,7 @@ import { DicoshotModule } from 'dicoshot-nest';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { DomainExceptionFilter } from './common/exceptions/domain-exception.filter.js';
+import { TransientDbErrorFilter } from './common/exceptions/transient-db-error.filter.js';
 import { dicoshotFilterOptions } from './common/notification/dicoshot-filter.options.js';
 import { DatabaseModule } from './database/database.module.js';
 import {
@@ -26,22 +27,31 @@ import { getMetricsRuntime } from './metrics/metrics-runtime.js';
 import { KafkaModule } from './kafka/kafka.module.js';
 import { SurveyModule } from './survey/survey.module.js';
 
+const dicoshotModule = DicoshotModule.registerAsync({
+  imports: [ConfigModule],
+  useFactory(...args: unknown[]) {
+    const config = args[0] as ConfigService;
+    return {
+      webhookUrl: config.get<string>('DISCORD_WEBHOOK_URL'),
+      applicationName: 'expo-form-server',
+    };
+  },
+  inject: [ConfigService],
+  global: true,
+  filter: dicoshotFilterOptions,
+});
+
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    DicoshotModule.registerAsync({
-      imports: [ConfigModule],
-      useFactory(...args: unknown[]) {
-        const config = args[0] as ConfigService;
-        return {
-          webhookUrl: config.get<string>('DISCORD_WEBHOOK_URL'),
-          applicationName: 'expo-form-server',
-        };
-      },
-      inject: [ConfigService],
-      global: true,
-      filter: dicoshotFilterOptions,
-    }),
+    {
+      ...dicoshotModule,
+      // Dicoshot의 catch-all보다 나중에 등록해야 이 필터가 먼저 잡는다.
+      providers: [
+        ...(dicoshotModule.providers ?? []),
+        { provide: APP_FILTER, useClass: TransientDbErrorFilter },
+      ],
+    },
     ScheduleModule.forRoot(),
     ConditionalModule.registerWhen(
       EurekaModule.forRootAsync({
