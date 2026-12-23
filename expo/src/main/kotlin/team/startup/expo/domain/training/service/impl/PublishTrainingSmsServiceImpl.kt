@@ -11,6 +11,7 @@ import team.startup.expo.domain.training.service.HoldReason
 import team.startup.expo.domain.training.service.PublishTrainingSmsService
 import team.startup.expo.domain.training.service.TrainingDependenciesClient
 import team.startup.expo.domain.training.service.TrainingSmsOutboxSupport
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import tools.jackson.databind.ObjectMapper
 import java.util.concurrent.TimeUnit
 
@@ -19,6 +20,7 @@ import java.util.concurrent.TimeUnit
 class PublishTrainingSmsServiceImpl(
     private val outbox: TrainingSmsOutboxSupport,
     @Qualifier("outboxKafkaTemplate") private val kafka: KafkaTemplate<String, String>,
+    private val kafkaPublishMetrics: KafkaPublishMetrics,
     private val dependencies: TrainingDependenciesClient,
     private val mapper: ObjectMapper,
     @Value("\${expo.training.sms.batch-size}") private val batchSize: Int,
@@ -62,7 +64,9 @@ class PublishTrainingSmsServiceImpl(
                             ),
                         ).also { if (!outbox.savePayload(publication, it)) return@repeat }
                 if (!outbox.beginPublication(publication)) return@repeat
-                kafka.send(SMS_TOPIC, publication.eventId, payload).get(PUBLISH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                kafkaPublishMetrics.record(SMS_TOPIC) {
+                    kafka.send(SMS_TOPIC, publication.eventId, payload).get(PUBLISH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                }
                 acknowledged = true
                 outbox.sent(publication)
             } catch (exception: Exception) {

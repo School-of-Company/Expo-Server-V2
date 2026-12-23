@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service
 import team.startup.expo.domain.expo.messaging.ExpoChangedEvent
 import team.startup.expo.domain.expo.repository.ExpoEventOutboxRepository
 import team.startup.expo.domain.expo.service.PublishExpoEventsService
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import tools.jackson.databind.ObjectMapper
 import java.util.concurrent.TimeUnit
 
@@ -18,6 +19,7 @@ import java.util.concurrent.TimeUnit
 class PublishExpoEventsServiceImpl(
     private val outbox: ExpoEventOutboxRepository,
     @Qualifier("outboxKafkaTemplate") private val kafka: KafkaTemplate<String, String>,
+    private val kafkaPublishMetrics: KafkaPublishMetrics,
     private val mapper: ObjectMapper,
     @Value("\${spring.kafka.bootstrap-servers}") bootstrapServers: String,
     @Value("\${expo.events.batch-size}") private val batchSize: Int,
@@ -52,7 +54,9 @@ class PublishExpoEventsServiceImpl(
                         publication.expoId,
                         publication.snapshot,
                     )
-                kafka.send(ExpoChangedEvent.TOPIC, publication.expoId, message).get(PUBLISH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                kafkaPublishMetrics.record(ExpoChangedEvent.TOPIC) {
+                    kafka.send(ExpoChangedEvent.TOPIC, publication.expoId, message).get(PUBLISH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                }
                 outbox.published(publication)
             } catch (exception: Exception) {
                 if (exception is InterruptedException) Thread.currentThread().interrupt()

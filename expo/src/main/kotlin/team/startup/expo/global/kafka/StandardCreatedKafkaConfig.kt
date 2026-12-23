@@ -17,7 +17,6 @@ import org.springframework.kafka.event.ConsumerFailedToStartEvent
 import org.springframework.kafka.event.ConsumerStoppedEvent
 import org.springframework.kafka.event.NonResponsiveConsumerEvent
 import org.springframework.kafka.listener.ContainerProperties
-import org.springframework.kafka.listener.DeadLetterPublishingRecoverer
 import org.springframework.kafka.listener.DefaultErrorHandler
 import org.springframework.kafka.listener.RetryListener
 import org.springframework.kafka.support.ExceptionMatcher
@@ -49,8 +48,10 @@ class StandardCreatedKafkaConfig(
     fun standardCreatedContainerFactory(
         consumerFactory: ConsumerFactory<String, String>,
         kafkaTemplate: KafkaTemplate<String, String>,
+        kafkaPublishMetrics: KafkaPublishMetrics,
     ): ConcurrentKafkaListenerContainerFactory<String, String> {
-        val recoverer = DeadLetterPublishingRecoverer(kafkaTemplate) { record, _ -> TopicPartition(record.topic() + DLT_SUFFIX, -1) }
+        val recoverer =
+            kafkaPublishMetrics.deadLetterRecoverer(kafkaTemplate) { record, _ -> TopicPartition(record.topic() + DLT_SUFFIX, -1) }
         recoverer.setFailIfSendResultIsError(true)
         val backOff =
             ExponentialBackOff(RETRY_INITIAL_INTERVAL_MS, RETRY_MULTIPLIER).apply {
