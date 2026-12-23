@@ -62,6 +62,7 @@ class ApplicationNotificationPublisher(
     private val resolver: ApplicationNotificationResolver,
     private val jdbc: JdbcTemplate,
     @Qualifier("applicationNotificationProducer") private val producer: KafkaTemplate<String, String>,
+    private val kafkaPublishMetrics: KafkaPublishMetrics,
     private val mapper: ObjectMapper,
     @Value("\${application.notifications.publish-from:}") publishFrom: String,
     @Value("\${application.notifications.topic:notification.sms.requested}") private val topic: String,
@@ -142,7 +143,8 @@ class ApplicationNotificationPublisher(
                 cancelledBy = first.row.cancelledBy,
                 scope = first.scope,
             )
-        producer.send(topic, eventId.toString(), mapper.writeValueAsString(event)).get(35, TimeUnit.SECONDS)
+        val value = mapper.writeValueAsString(event)
+        kafkaPublishMetrics.record(topic) { producer.send(topic, eventId.toString(), value).get(35, TimeUnit.SECONDS) }
     }
 
     companion object {
