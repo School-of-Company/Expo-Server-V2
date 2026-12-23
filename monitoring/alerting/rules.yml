@@ -1,0 +1,73 @@
+# Alert rule: any ERROR log line in Loki (alerting/README.md). Copy into Grafana's provisioning/alerting/.
+# Before you copy: set datasourceUid to the uid of the existing Loki data source (GET /api/datasources).
+# `$$` stops Grafana from reading `${...}` and `$` as an environment variable.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: expo-errors
+    folder: Expo
+    interval: 1m
+    rules:
+      - uid: expo-service-error
+        title: ExpoServiceError
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: error
+        annotations:
+          summary: '{{ $$labels.service }} ERROR {{ $$labels.error }}'
+        data:
+          - refId: A
+            datasourceUid: loki
+            queryType: instant
+            relativeTimeRange:
+              from: 60
+              to: 0
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              # `level` is a Loki stream label (digest-rs uses it); the rest are JSON keys of the Expo log standard.
+              # Dependency-outage errors (form filter ignored them) are expected and do not alert.
+              # exception: first token of stack_trace. path: from the access line "<METHOD> <path> status: <code>".
+              # error: exception class, else the message with digits replaced. QR tokens in paths are masked.
+              expr: |
+                sum by (service, error, exception, path, traceId) (
+                  count_over_time(
+                    {level="ERROR"}
+                      !~ `ExternalServiceUnavailableException|ProgramFormReservationUnavailableException`
+                      | json service="service", message="message", stack="stack_trace", traceId="traceId"
+                      | label_format exception=`{{ regexReplaceAll "(?s)^(?:([^\\s:]*).*)?$$" .stack "$${1}" }}`, path=`{{ regexReplaceAll "(?s)^(?:[A-Z]+ (\\S+) status: .*|.*)$$" .message "$${1}" }}`
+                      | label_format path=`{{ regexReplaceAll "/surveys/qr/[^/]+" .path "/surveys/qr/***" }}`, message=`{{ regexReplaceAll "/surveys/qr/[^/ ]+" .message "/surveys/qr/***" }}`
+                      | label_format error=`{{ if .exception }}{{ .exception }}{{ else }}{{ regexReplaceAll "[0-9]+" (trunc 120 .message) "N" }}{{ end }}`
+                    [1m]
+                  )
+                )
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        # Per-rule notification policy: no change to the server policy tree. One Discord message per (service, error);
+        # new instances in a group wait for group_interval, so the same error posts at most once a minute (old Dicoshot 60s throttle).
+        notification_settings:
+          receiver: expo-discord-errors
+          group_by: ["service", "error"]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 1h

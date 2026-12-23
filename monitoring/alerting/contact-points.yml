@@ -1,0 +1,30 @@
+# Discord contact point and message template (alerting/README.md). Copy into Grafana's provisioning/alerting/.
+# The webhook URL comes from the Grafana container env ERROR_ALERT_DISCORD_WEBHOOK_URL. Never write the URL here.
+apiVersion: 1
+
+templates:
+  - orgId: 1
+    name: expo-error-discord
+    template: |
+      {{ define "expo.error.title" }}[{{ .Status | toUpper }}] {{ .CommonLabels.service }} {{ .CommonLabels.error }}{{ end }}
+      {{ define "expo.error.message" }}{{ range .Alerts.Firing }}
+      **service** `{{ .Labels.service }}`
+      **exception** `{{ or .Labels.exception "-" }}`
+      **path** `{{ or .Labels.path "-" }}`
+      **traceId** `{{ or .Labels.traceId "-" }}`
+      **sample** `{{ .Labels.error }}`
+      **count(1m)** {{ index .Values "B" }}
+      {{ end }}{{ end }}
+
+contactPoints:
+  - orgId: 1
+    name: expo-discord-errors
+    receivers:
+      - uid: expo-discord-errors
+        type: discord
+        disableResolveMessage: true
+        settings:
+          url: ${ERROR_ALERT_DISCORD_WEBHOOK_URL}
+          title: '{{ template "expo.error.title" . }}'
+          message: '{{ template "expo.error.message" . }}'
+          use_discord_username: false
