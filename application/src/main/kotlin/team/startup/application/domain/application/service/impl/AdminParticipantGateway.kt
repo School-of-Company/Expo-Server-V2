@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.server.ResponseStatusException
-import team.startup.application.domain.application.presentation.dto.AdminOccupation
 import team.startup.application.domain.application.presentation.dto.AdminParticipantDetail
 import team.startup.application.domain.application.presentation.dto.AdminParticipantPage
 import team.startup.application.domain.application.presentation.dto.AdminParticipantSearchQuery
@@ -35,7 +34,6 @@ class AdminParticipantGateway(
     ): List<Long>? {
         if (q == null && occupation == null) return null
         require(q == null || (q.isNotBlank() && q.length <= 50))
-        occupation?.let(AdminOccupation::valueOf)
         val ids = mutableListOf<Long>()
         var cursor = 0L
         do {
@@ -82,7 +80,7 @@ class AdminParticipantGateway(
     fun occupations(
         expoId: UUID,
         participantIds: List<Long>,
-    ): Map<Long, AdminOccupation?> {
+    ): Map<Long, String?> {
         val ids = participantIds.distinct().sorted()
         require(ids.all { it > 0 })
         return ids
@@ -97,7 +95,7 @@ class AdminParticipantGateway(
                         val occupation = node["occupation"]
                         require(actual?.isIntegralNumber == true && actual.canConvertToLong() && actual.asLong() == id)
                         require(occupation != null && (occupation.isNull || occupation.isString))
-                        id to occupation.takeUnless { it.isNull }?.stringValue()?.let(AdminOccupation::valueOf)
+                        id to occupation.takeUnless { it.isNull }?.stringValue()
                     }
                 }
             }.toMap()
@@ -209,7 +207,7 @@ class AdminParticipantGateway(
                 }
             require(
                 items.size <= size && items.zipWithNext().all { (left, right) -> left.participantId < right.participantId } &&
-                    items.all { it.participantId > cursor && (occupation == null || it.occupation?.name == occupation) },
+                    items.all { it.participantId > cursor && (occupation == null || it.occupation == occupation) },
             )
             val nextNode: JsonNode = tree["nextCursor"]
             require(nextNode.isNull || (nextNode.isIntegralNumber && nextNode.canConvertToLong()))

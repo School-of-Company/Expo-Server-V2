@@ -10,7 +10,9 @@ import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
 import team.startup.application.domain.application.presentation.dto.AdminOccupation
+import team.startup.application.domain.application.presentation.dto.AdminPreregisterOccupationSummary
 import team.startup.application.domain.application.service.impl.AdminParticipantGateway
+import team.startup.application.domain.application.service.impl.GetAdminPreregisterSummaryServiceImpl
 import tools.jackson.databind.JsonNode
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.InetSocketAddress
@@ -60,7 +62,7 @@ class AdminParticipantOccupationGatewayTests {
         val ids = (1L..10001L).toList()
         val result = gateway.occupations(expoId, ids.reversed() + 1L)
 
-        assertEquals(ids.associateWith { AdminOccupation.TEACHER }, result)
+        assertEquals(ids.associateWith { "TEACHER" }, result)
         assertEquals(listOf(10000, 1), requests.map { it["participantIds"].size() })
         assertEquals(ids, requests.flatMap { it["participantIds"].toList() }.map { it.asLong() })
         assertTrue(requests.all { it["expoId"].stringValue() == expoId.toString() })
@@ -71,15 +73,35 @@ class AdminParticipantOccupationGatewayTests {
     @Test
     fun `명시적인 null 직업은 미상으로 유지하고 매번 최신 원천을 읽는다`() {
         responseBody = """[{"participantId":1,"occupation":"TEACHER"},{"participantId":2,"occupation":null}]"""
-        assertEquals(mapOf(1L to AdminOccupation.TEACHER, 2L to null), gateway.occupations(expoId, listOf(1, 2)))
+        assertEquals(mapOf(1L to "TEACHER", 2L to null), gateway.occupations(expoId, listOf(1, 2)))
         responseBody = """[{"participantId":1,"occupation":"GENERAL"},{"participantId":2,"occupation":null}]"""
-        assertEquals(mapOf(1L to AdminOccupation.GENERAL, 2L to null), gateway.occupations(expoId, listOf(1, 2)))
+        assertEquals(mapOf(1L to "GENERAL", 2L to null), gateway.occupations(expoId, listOf(1, 2)))
         assertEquals(2, requests.size)
     }
 
     @Test
+    fun `운영자가 추가한 참가자 유형 코드는 그대로 전달한다`() {
+        responseBody = """[{"participantId":1,"occupation":"BUYER"}]"""
+        assertEquals(mapOf(1L to "BUYER"), gateway.occupations(expoId, listOf(1)))
+    }
+
+    @Test
+    fun `사전등록 직업 집계는 기본 직업과 미분류 뒤에 추가 유형 코드를 붙인다`() {
+        val result =
+            GetAdminPreregisterSummaryServiceImpl.occupationSummaries(
+                mapOf("TEACHER" to 2, "BUYER" to 1, null to 1),
+                mapOf("BUYER" to 3, "AGENT" to 1),
+            )
+
+        assertEquals(AdminOccupation.entries.map { it.name } + listOf(null, "AGENT", "BUYER"), result.map { it.occupation })
+        assertEquals(AdminPreregisterOccupationSummary("BUYER", 1, 3), result.single { it.occupation == "BUYER" })
+        assertEquals(AdminPreregisterOccupationSummary("TEACHER", 2, 0), result.single { it.occupation == "TEACHER" })
+        assertEquals(AdminPreregisterOccupationSummary(null, 1, 0), result.single { it.occupation == null })
+    }
+
+    @Test
     fun `확정자가 없으면 User 설정 없이도 빈 결과를 반환한다`() {
-        assertEquals(emptyMap<Long, AdminOccupation?>(), AdminParticipantGateway(mapper, "", "").occupations(expoId, emptyList()))
+        assertEquals(emptyMap<Long, String?>(), AdminParticipantGateway(mapper, "", "").occupations(expoId, emptyList()))
         assertTrue(requests.isEmpty())
     }
 

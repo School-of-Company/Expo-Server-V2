@@ -37,7 +37,7 @@ data class ReportApplicationFilter(
     val until: Instant? = null,
     val sort: AdminApplicationSort = AdminApplicationSort.CREATED_DESC,
     @field:Size(min = 1, max = 50) val q: String? = null,
-    val occupation: AdminOccupation? = null,
+    @field:Size(min = 1, max = 50) val occupation: String? = null,
     val eventDate: LocalDate? = null,
 ) : StrictReportTargetRequest() {
     @get:Valid

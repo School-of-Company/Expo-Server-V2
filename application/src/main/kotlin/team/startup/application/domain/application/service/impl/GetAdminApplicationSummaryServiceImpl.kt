@@ -30,7 +30,7 @@ class GetAdminApplicationSummaryServiceImpl(
         expoId: UUID,
         query: AdminApplicationQuery,
     ): AdminApplicationSummary {
-        val candidates = participants.resolve(expoId, query.q, query.occupation?.name)
+        val candidates = participants.resolve(expoId, query.q, query.occupation)
         val summary = requireNotNull(reads.execute { repository.summary(expoId, query, candidates) })
         val counts = attendance.summarize(summary.sessions)
         return summary.copy(sessions = summary.sessions.map { it.copy(attendance = counts.getValue(it.programType to it.programId)) })
