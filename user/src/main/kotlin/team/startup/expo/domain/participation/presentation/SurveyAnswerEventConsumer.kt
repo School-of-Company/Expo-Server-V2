@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component
 import team.startup.expo.domain.participation.presentation.dto.request.SurveyAnswerSubmittedEvent
 import team.startup.expo.domain.participation.presentation.dto.response.SurveyAnswerResultEvent
 import team.startup.expo.domain.participation.service.SaveSurveyAnswerService
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import team.startup.expo.global.kafka.MalformedSurveyAnswerEventException
 import team.startup.expo.global.kafka.SurveyAnswerProperties
 import team.startup.expo.global.util.QuestionSnapshot
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit
 class SurveyAnswerEventConsumer(
     private val saveSurveyAnswerService: SaveSurveyAnswerService,
     private val kafkaTemplate: KafkaTemplate<String, String>,
+    private val kafkaPublishMetrics: KafkaPublishMetrics,
     private val jsonMapper: JsonMapper,
     private val properties: SurveyAnswerProperties,
 ) {
@@ -72,9 +74,10 @@ class SurveyAnswerEventConsumer(
     }
 
     private fun publish(result: SurveyAnswerResultEvent) {
-        kafkaTemplate
-            .send(properties.resultTopic, result.eventId, jsonMapper.writeValueAsString(result))
-            .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        val value = jsonMapper.writeValueAsString(result)
+        kafkaPublishMetrics.record(properties.resultTopic) {
+            kafkaTemplate.send(properties.resultTopic, result.eventId, value).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        }
     }
 
     private companion object {

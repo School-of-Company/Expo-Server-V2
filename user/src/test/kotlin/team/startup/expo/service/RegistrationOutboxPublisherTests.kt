@@ -2,6 +2,7 @@ package team.startup.expo.service
 
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.matchers.shouldBe
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
@@ -18,6 +19,7 @@ import team.startup.expo.domain.participation.entity.RegistrationEventType
 import team.startup.expo.domain.participation.entity.RegistrationOutboxEvent
 import team.startup.expo.domain.participation.repository.RegistrationOutboxEventRepository
 import team.startup.expo.domain.participation.service.RegistrationOutboxPublisher
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import team.startup.expo.global.kafka.RegistrationEventProperties
 import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDateTime
@@ -32,6 +34,7 @@ class RegistrationOutboxPublisherTests :
             RegistrationOutboxPublisher(
                 repository,
                 kafkaTemplate,
+                KafkaPublishMetrics(SimpleMeterRegistry()),
                 jsonMapper,
                 RegistrationEventProperties(registeredTopic = REGISTERED_TOPIC, standardCreatedTopic = STANDARD_CREATED_TOPIC),
                 TransactionTemplate(mockk<PlatformTransactionManager>(relaxed = true)),
