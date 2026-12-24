@@ -115,10 +115,14 @@ describe('일시적 DB 오류의 HTTP 응답', () => {
     async (_name, error) => {
       await call(error);
 
-      expect(logged).toHaveBeenCalledOnce();
-      const line = JSON.stringify(logged.mock.calls[0]);
-      expect(line).toContain(error.message);
-      expect(line).not.toContain(PHONE);
+      expect(logged).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(error.message),
+        expect.anything(),
+      );
+      expect(logged).not.toHaveBeenCalledWith(
+        expect.stringContaining(PHONE),
+        expect.anything(),
+      );
     },
   );
 
