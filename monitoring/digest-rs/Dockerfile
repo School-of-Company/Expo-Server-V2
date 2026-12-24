@@ -1,6 +1,6 @@
 # Rust digest (docs: README.md). Static musl binary on distroless: CA certs and a nonroot user included,
 # time zone data is compiled into the binary (chrono-tz).
-FROM rust:1.97-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900 AS build
+FROM rust:1.100-alpine@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS build
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 # dependencies first, so source edits reuse the cached layer

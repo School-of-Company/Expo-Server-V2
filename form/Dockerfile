@@ -1,5 +1,5 @@
 # 베이스 이미지는 digest로 고정한다. 태그만 있는 줄은 .github/scripts/pin-base-images.sh 로 고정한다
-FROM node:26.9-slim@sha256:3a771f83944bb763050c23c0225c260638c4b7899e7a72485ef75e5e570499e5 AS build
+FROM node:26.15-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /app
 # Node 25부터 corepack이 빠져 pnpm을 직접 설치한다. 버전은 기존 배포 워크플로와 같다
 RUN npm install -g pnpm@11.10.0
@@ -8,7 +8,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm run build && pnpm prune --prod
 
-FROM node:26.9-slim@sha256:3a771f83944bb763050c23c0225c260638c4b7899e7a72485ef75e5e570499e5
+FROM node:26.15-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 ENV NODE_ENV=production
 WORKDIR /app
 # 실행에는 node만 있으면 된다. 빌드 도구(npm, npx, corepack)는 최종 이미지에서 뺀다
