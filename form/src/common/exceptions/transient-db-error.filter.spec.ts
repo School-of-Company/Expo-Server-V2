@@ -12,7 +12,15 @@ import { APP_FILTER } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { QueryFailedError } from 'typeorm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 import {
   ExternalServiceUnavailableException,
   FormNotFoundException,
@@ -65,7 +73,7 @@ class BoomModule {}
 
 describe('일시적 DB 오류의 HTTP 응답', () => {
   let app: INestApplication<Server>;
-  let logged: ReturnType<typeof vi.spyOn>;
+  let logged: MockInstance<Logger['error']>;
   let requestCount = 0;
 
   const call = async (error: unknown, route = 'handler') => {
