@@ -15,6 +15,8 @@ async function bootstrap() {
   const { AppModule } = await import('./app.module');
   const app = await NestFactory.create(AppModule);
   installHttpAccessLog(app);
+  // 컨테이너가 멈출 때 받는 SIGTERM으로 바로 종료한다(gateway, form, notification과 같다)
+  app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 3000);
 }
 

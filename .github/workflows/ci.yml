@@ -36,6 +36,7 @@ jobs:
       form: ${{ steps.select.outputs.form }}
       monitoring: ${{ steps.select.outputs.monitoring }}
       workflows: ${{ steps.select.outputs.workflows }}
+      docker: ${{ steps.select.outputs.docker }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,6 +92,11 @@ jobs:
             echo "form=$(has form)"
             echo "monitoring=$(has monitoring)"
             echo "workflows=$workflows"
+            # Dockerfile 이 있는 서비스만 이미지 빌드를 확인한다. monitoring 은 digest-rs 하나다
+            for f in $selected; do
+              [ "$f" = monitoring ] && f=monitoring/digest-rs
+              if [ -f "$f/Dockerfile" ]; then echo "$f"; fi
+            done | jq -R . | jq -sc '"docker=" + tostring' -r
           } | tee -a "$GITHUB_OUTPUT"
 
   kotlin:
@@ -148,8 +154,30 @@ jobs:
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
 
+  # 바뀐 서비스의 Dockerfile 이 빌드되는지만 본다. 이미지는 push 하지 않는다
+  docker:
+    name: docker / ${{ matrix.context }}
+    needs: changes
+    if: needs.changes.outputs.docker != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        context: ${{ fromJSON(needs.changes.outputs.docker) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: docker build
+        env:
+          CONTEXT: ${{ matrix.context }}
+        run: |
+          DOCKER_BUILDKIT=1 docker build --platform linux/amd64 --build-arg GIT_SHA="$GITHUB_SHA" \
+            -t "ci/${CONTEXT//\//-}:${GITHUB_SHA::12}" "$CONTEXT"
+
   ci-ok:
-    needs: [changes, kotlin, node, form, monitoring, workflows]
+    needs: [changes, kotlin, node, form, monitoring, workflows, docker]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
