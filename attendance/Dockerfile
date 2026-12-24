@@ -15,6 +15,8 @@ WORKDIR /app
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 COPY --from=build --chown=app:app /app/app.jar app.jar
 USER app
+# 시간대 없는 컬럼에 LocalDateTime.now()를 저장하는 코드가 있어 JVM 시간대를 한국 시간으로 맞춘다
+ENV TZ=Asia/Seoul
 EXPOSE 8080
 # 준비 상태는 관리 포트(METRICS_PORT, 없으면 SERVER_PORT)에서 받는다. 이미지에 curl이 없어 bash /dev/tcp로 묻는다
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \

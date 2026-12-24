@@ -12,9 +12,15 @@ RUN --mount=type=cache,target=/root/.gradle \
 
 FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
 WORKDIR /app
-RUN groupadd --system app && useradd --system --gid app --no-create-home app
+RUN groupadd --system app && useradd --system --gid app --no-create-home app \
+ && mkdir -p /app/data/images && chown -R app:app /app/data
 COPY --from=build --chown=app:app /app/app.jar app.jar
 USER app
+# 시간대 없는 컬럼에 LocalDateTime.now()를 저장하는 코드가 있어 JVM 시간대를 한국 시간으로 맞춘다
+ENV TZ=Asia/Seoul
+# 업로드 이미지 저장 폴더. /app은 root 소유라 app 사용자가 쓸 수 있는 폴더를 따로 둔다.
+# 재배포해도 파일이 남도록 compose에서 이 경로에 볼륨을 연결해야 한다
+ENV IMAGE_STORAGE_DIRECTORY=/app/data/images
 EXPOSE 8080
 # 포트는 실행할 때의 SERVER_PORT를 따른다. 이미지에 curl이 없어 bash /dev/tcp로 묻는다
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \

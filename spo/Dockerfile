@@ -15,6 +15,8 @@ WORKDIR /app
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 COPY --from=build --chown=app:app /app/app.jar app.jar
 USER app
+# 시간대 없는 컬럼에 LocalDateTime.now()를 저장하는 코드가 있어 JVM 시간대를 한국 시간으로 맞춘다
+ENV TZ=Asia/Seoul
 # application.yaml의 server.address(127.0.0.1)는 컨테이너 밖에서 닿지 않아 0.0.0.0으로 덮는다
 ENV SERVER_ADDRESS=0.0.0.0
 EXPOSE 8085
