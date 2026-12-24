@@ -26,6 +26,13 @@ workdir=$(jq -r '.WorkingDir // ""' <<< "$config")
 cmd_lines=$(jq -r '((.Entrypoint // []) + (.Cmd // [])) | .[]' <<< "$config")
 cmd=()
 while IFS= read -r arg; do cmd+=("$arg"); done <<< "$cmd_lines"
+# node 공식 이미지는 ENTRYPOINT에 docker-entrypoint.sh를 둔다. 이런 감싸는 스크립트는 건너뛰고 실제 명령을 본다
+while [ "${#cmd[@]}" -gt 0 ]; do
+  case "$(basename "${cmd[0]}")" in
+    docker-entrypoint.sh | tini | dumb-init | --) cmd=("${cmd[@]:1}") ;;
+    *) break ;;
+  esac
+done
 [ "${#cmd[@]}" -gt 0 ] || fail "ENTRYPOINT와 CMD가 비어 있습니다"
 
 abs() { case "$1" in /*) echo "$1" ;; *) echo "${workdir:-/}/$1" ;; esac; }
@@ -68,8 +75,8 @@ else
 fi
 echo "entry: $entry"
 
-# 셸이 없으면 여기까지
-if ! has_file /bin/sh; then
+# 셸이 없으면 여기까지. /bin이 usr/bin을 가리키는 링크인 이미지도 있어서 파일 복사 대신 실제로 실행해 본다
+if ! docker run --rm --entrypoint /bin/sh "$IMAGE" -c true > /dev/null 2>&1; then
   echo "셸이 없는 이미지라 실제 uid와 쓰기 폴더 확인은 건너뜁니다"
   exit 0
 fi

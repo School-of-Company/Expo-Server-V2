@@ -163,6 +163,8 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # 서비스 이미지를 한꺼번에 빌드하면 Maven Central이 429(Too Many Requests)로 막는다. 동시에 4개까지만 빌드한다
+      max-parallel: 4
       matrix:
         context: ${{ fromJSON(needs.changes.outputs.docker) }}
     steps:
@@ -179,7 +181,8 @@ jobs:
       - name: docker run check
         env:
           CONTEXT: ${{ matrix.context }}
-        run: .github/scripts/check-image.sh "ci/${CONTEXT//\//-}:${GITHUB_SHA::12}"
+        # 실행 권한이 빠져도 돌도록 bash로 부른다(Windows에서 커밋하면 실행 권한이 남지 않는다)
+        run: bash .github/scripts/check-image.sh "ci/${CONTEXT//\//-}:${GITHUB_SHA::12}"
 
   ci-ok:
     needs: [changes, kotlin, node, form, monitoring, workflows, docker]
