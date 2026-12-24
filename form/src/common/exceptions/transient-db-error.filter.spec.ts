@@ -2,25 +2,31 @@ import type { Server } from 'node:http';
 import {
   type CanActivate,
   Controller,
-  type DynamicModule,
   Get,
   type INestApplication,
   Logger,
   Module,
   UseGuards,
 } from '@nestjs/common';
-import { APP_FILTER, Reflector } from '@nestjs/core';
+import { APP_FILTER } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { DicoshotModule } from 'dicoshot-nest';
 import request from 'supertest';
 import { QueryFailedError } from 'typeorm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppModule } from '../../app.module.js';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 import {
   ExternalServiceUnavailableException,
   FormNotFoundException,
 } from './domain.exception.js';
 import { DomainExceptionFilter } from './domain-exception.filter.js';
+import { UnhandledExceptionFilter } from './unhandled-exception.filter.js';
 
 const SQL = 'INSERT INTO survey_secret_table (phone) VALUES ($1)';
 const PHONE = '01012345678';
@@ -55,25 +61,21 @@ class BoomController {
   }
 }
 
-// 필터 우선순위는 모듈 등록 순서로 정해지므로 `AppModule`이 실제로 등록한 Dicoshot 모듈을 그대로 쓴다.
-const alertModule = new Reflector()
-  .get<DynamicModule[]>('imports', AppModule)
-  .find((imported) => imported.module === DicoshotModule)!;
-
+// `AppModule`과 같은 순서로 등록한다. Nest는 나중에 등록한 전역 필터를 먼저 고른다.
 @Module({
-  imports: [alertModule],
   controllers: [BoomController],
-  providers: [{ provide: APP_FILTER, useClass: DomainExceptionFilter }],
+  providers: [
+    { provide: APP_FILTER, useClass: DomainExceptionFilter },
+    { provide: APP_FILTER, useClass: UnhandledExceptionFilter },
+  ],
 })
 class BoomModule {}
 
 describe('일시적 DB 오류의 HTTP 응답', () => {
   let app: INestApplication<Server>;
-  let sendTo: ReturnType<typeof vi.fn>;
-  let logged: ReturnType<typeof vi.spyOn>;
+  let logged: MockInstance<Logger['error']>;
   let requestCount = 0;
 
-  /** 알림 억제 키가 경로라서 요청마다 다른 경로를 쓴다. */
   const call = async (error: unknown, route = 'handler') => {
     thrown = error;
     requestCount += 1;
@@ -81,13 +83,10 @@ describe('일시적 DB 오류의 HTTP 응답', () => {
   };
 
   beforeEach(async () => {
-    vi.stubEnv('DISCORD_WEBHOOK_URL', 'https://discord.invalid/webhook');
-    sendTo = vi.fn().mockResolvedValue(undefined);
     logged = vi.spyOn(Logger.prototype, 'error').mockReturnValue(undefined);
-    const fixture = await Test.createTestingModule({ imports: [BoomModule] })
-      .overrideProvider('DICOSHOT_CLIENT')
-      .useValue({ send: vi.fn().mockResolvedValue(undefined), sendTo })
-      .compile();
+    const fixture = await Test.createTestingModule({
+      imports: [BoomModule],
+    }).compile();
     app = fixture.createNestApplication();
     await app.init();
   });
@@ -95,7 +94,6 @@ describe('일시적 DB 오류의 HTTP 응답', () => {
   afterEach(async () => {
     await app.close();
     vi.restoreAllMocks();
-    vi.unstubAllEnvs();
   });
 
   const transientErrors: Array<[string, Error]> = [
@@ -121,16 +119,18 @@ describe('일시적 DB 오류의 HTTP 응답', () => {
   );
 
   it.each(transientErrors)(
-    '%s는 원본 오류를 로그에 남기고 원본 스택으로 알린다',
+    '%s는 원본 오류를 ERROR 로그로 한 번 남긴다',
     async (_name, error) => {
       await call(error);
 
-      expect(logged).toHaveBeenCalledExactlyOnceWith(error);
-      expect(sendTo).toHaveBeenCalledTimes(1);
-      const alert = JSON.stringify(sendTo.mock.calls[0]);
-      expect(alert).toContain(error.message);
-      expect(alert).not.toContain(PHONE);
-      expect(alert).not.toContain('survey_secret_table');
+      expect(logged).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(error.message),
+        expect.anything(),
+      );
+      expect(logged).not.toHaveBeenCalledWith(
+        expect.stringContaining(PHONE),
+        expect.anything(),
+      );
     },
   );
 
@@ -146,7 +146,7 @@ describe('일시적 DB 오류의 HTTP 응답', () => {
   it.each([
     ['유니크 위반', queryFailed('duplicate key value', '23505')],
     ['알 수 없는 오류', new TypeError('x is undefined')],
-  ])('%s는 지금처럼 500이고 알린다', async (_name, error) => {
+  ])('%s는 지금처럼 500이고 ERROR 로그를 남긴다', async (_name, error) => {
     const response = await call(error);
 
     expect(response.status).toBe(500);
@@ -154,10 +154,10 @@ describe('일시적 DB 오류의 HTTP 응답', () => {
       statusCode: 500,
       message: 'Internal server error',
     });
-    expect(sendTo).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledOnce();
   });
 
-  it('도메인 예외는 지금처럼 응답하고 알리지 않는다', async () => {
+  it('도메인 예외는 지금처럼 응답하고 ERROR 로그를 남기지 않는다', async () => {
     const notFound = await call(new FormNotFoundException());
     const unavailable = await call(new ExternalServiceUnavailableException());
 
@@ -170,7 +170,6 @@ describe('일시적 DB 오류의 HTTP 응답', () => {
     expect(unavailable.body).toMatchObject({
       code: 'EXTERNAL_SERVICE_UNAVAILABLE',
     });
-    expect(sendTo).not.toHaveBeenCalled();
     expect(logged).not.toHaveBeenCalled();
   });
 });

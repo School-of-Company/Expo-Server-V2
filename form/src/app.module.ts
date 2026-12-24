@@ -3,12 +3,11 @@ import { ConditionalModule, ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EurekaModule } from '@school-of-company/nestjs-eureka';
-import { DicoshotModule } from 'dicoshot-nest';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { DomainExceptionFilter } from './common/exceptions/domain-exception.filter.js';
-import { TransientDbErrorFilter } from './common/exceptions/transient-db-error.filter.js';
-import { dicoshotFilterOptions } from './common/notification/dicoshot-filter.options.js';
+import { UnhandledExceptionFilter } from './common/exceptions/unhandled-exception.filter.js';
+import { NotificationModule } from './common/notification/notification.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import {
   buildEurekaOptions,
@@ -27,31 +26,10 @@ import { getMetricsRuntime } from './metrics/metrics-runtime.js';
 import { KafkaModule } from './kafka/kafka.module.js';
 import { SurveyModule } from './survey/survey.module.js';
 
-const dicoshotModule = DicoshotModule.registerAsync({
-  imports: [ConfigModule],
-  useFactory(...args: unknown[]) {
-    const config = args[0] as ConfigService;
-    return {
-      webhookUrl: config.get<string>('DISCORD_WEBHOOK_URL'),
-      applicationName: 'expo-form-server',
-    };
-  },
-  inject: [ConfigService],
-  global: true,
-  filter: dicoshotFilterOptions,
-});
-
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    {
-      ...dicoshotModule,
-      // Dicoshot의 catch-all보다 나중에 등록해야 이 필터가 먼저 잡는다.
-      providers: [
-        ...(dicoshotModule.providers ?? []),
-        { provide: APP_FILTER, useClass: TransientDbErrorFilter },
-      ],
-    },
+    NotificationModule,
     ScheduleModule.forRoot(),
     ConditionalModule.registerWhen(
       EurekaModule.forRootAsync({
@@ -84,6 +62,8 @@ const dicoshotModule = DicoshotModule.registerAsync({
   providers: [
     AppService,
     { provide: APP_FILTER, useClass: DomainExceptionFilter },
+    // Nest는 나중에 등록한 전역 필터를 먼저 고른다. 모든 예외가 이 필터를 거쳐 로그로 남게 마지막에 둔다.
+    { provide: APP_FILTER, useClass: UnhandledExceptionFilter },
   ],
 })
 export class AppModule {}
