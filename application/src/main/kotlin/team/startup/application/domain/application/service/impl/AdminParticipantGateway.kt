@@ -174,7 +174,7 @@ class AdminParticipantGateway(
     ): ParticipantPage {
         val parameters = mutableListOf("cursor=$cursor", "size=$size")
         q?.let { parameters.add("q=${URLEncoder.encode(it.trim(), StandardCharsets.UTF_8)}") }
-        occupation?.let { parameters.add("occupation=$it") }
+        occupation?.let { parameters.add("occupation=${URLEncoder.encode(it, StandardCharsets.UTF_8)}") }
         val tree = http.read("/internal/expos/$expoId/standard-participants/details?${parameters.joinToString("&")}")
         return http.valid {
             require(tree["items"]?.isArray == true && tree.has("nextCursor"))

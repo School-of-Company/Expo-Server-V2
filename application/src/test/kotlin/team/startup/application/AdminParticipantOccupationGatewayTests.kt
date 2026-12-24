@@ -10,12 +10,15 @@ import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
 import team.startup.application.domain.application.presentation.dto.AdminOccupation
+import team.startup.application.domain.application.presentation.dto.AdminParticipantSearchQuery
 import team.startup.application.domain.application.presentation.dto.AdminPreregisterOccupationSummary
 import team.startup.application.domain.application.service.impl.AdminParticipantGateway
 import team.startup.application.domain.application.service.impl.GetAdminPreregisterSummaryServiceImpl
 import tools.jackson.databind.JsonNode
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.InetSocketAddress
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -29,6 +32,7 @@ class AdminParticipantOccupationGatewayTests {
     private lateinit var gateway: AdminParticipantGateway
     private var status = 200
     private var responseBody: String? = null
+    private var pageBody = "{}"
 
     @BeforeEach
     fun start() {
@@ -36,13 +40,17 @@ class AdminParticipantOccupationGatewayTests {
         server.createContext("/") { exchange ->
             paths.add("${exchange.requestMethod}:${exchange.requestURI}")
             tokens.add(exchange.requestHeaders.getFirst("X-Internal-Token"))
-            val request = mapper.readTree(exchange.requestBody.readAllBytes())
-            requests.add(request)
-            val ids = request["participantIds"]
             val body =
-                responseBody ?: mapper.writeValueAsString(
-                    (0 until ids.size()).map { mapOf("participantId" to ids[it].asLong(), "occupation" to "TEACHER") },
-                )
+                if (exchange.requestMethod == "GET") {
+                    pageBody
+                } else {
+                    val request = mapper.readTree(exchange.requestBody.readAllBytes())
+                    requests.add(request)
+                    val ids = request["participantIds"]
+                    responseBody ?: mapper.writeValueAsString(
+                        (0 until ids.size()).map { mapOf("participantId" to ids[it].asLong(), "occupation" to "TEACHER") },
+                    )
+                }
             val bytes = body.toByteArray()
             exchange.sendResponseHeaders(status, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
@@ -83,6 +91,24 @@ class AdminParticipantOccupationGatewayTests {
     fun `운영자가 추가한 참가자 유형 코드는 그대로 전달한다`() {
         responseBody = """[{"participantId":1,"occupation":"BUYER"}]"""
         assertEquals(mapOf(1L to "BUYER"), gateway.occupations(expoId, listOf(1)))
+    }
+
+    @Test
+    fun `추가 유형 이름은 참가자 상세와 목록에서 그대로 반환한다`() {
+        pageBody = participantPage(CUSTOM_OCCUPATION)
+
+        assertEquals(CUSTOM_OCCUPATION, gateway.details(expoId, listOf(1))[1L]?.occupation)
+        val page = gateway.search(expoId, AdminParticipantSearchQuery(q = "홍길동"))
+        assertEquals(listOf(CUSTOM_OCCUPATION), page.items.map { it.occupation })
+    }
+
+    @Test
+    fun `추가 유형 필터는 띄어쓰기와 앰퍼샌드를 인코딩해 User로 보낸다`() {
+        pageBody = participantPage(CUSTOM_OCCUPATION)
+
+        assertEquals(listOf(1L), gateway.resolve(expoId, null, CUSTOM_OCCUPATION))
+        val encoded = URLEncoder.encode(CUSTOM_OCCUPATION, StandardCharsets.UTF_8)
+        assertTrue(paths.first().endsWith("&occupation=$encoded"), paths.first())
     }
 
     @Test
@@ -155,5 +181,30 @@ class AdminParticipantOccupationGatewayTests {
             assertThrows(IllegalArgumentException::class.java) { gateway.occupations(expoId, listOf(id)) }
         }
         assertTrue(requests.isEmpty())
+    }
+
+    private fun participantPage(occupation: String) =
+        mapper.writeValueAsString(
+            mapOf(
+                "items" to
+                    listOf(
+                        mapOf(
+                            "participantId" to 1,
+                            "name" to "홍길동",
+                            "phoneNumber" to null,
+                            "notificationPhoneNumber" to null,
+                            "occupation" to occupation,
+                            "representativeId" to null,
+                            "linkedTraineeId" to null,
+                            "applicationType" to "STANDARD",
+                            "information" to emptyMap<String, Any>(),
+                        ),
+                    ),
+                "nextCursor" to null,
+            ),
+        )
+
+    private companion object {
+        const val CUSTOM_OCCUPATION = "해외 바이어 & A"
     }
 }
