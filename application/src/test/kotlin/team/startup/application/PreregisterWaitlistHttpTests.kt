@@ -953,6 +953,10 @@ class PreregisterWaitlistHttpTests {
                                 200 to definition(path.substringAfterLast('/').toLong())
                             }
 
+                            path.startsWith(ParticipantTypeFixtures.PATH) -> {
+                                200 to ParticipantTypeFixtures.json()
+                            }
+
                             path.startsWith("/internal/forms/") -> {
                                 val today = OffsetDateTime.now()
                                 200 to

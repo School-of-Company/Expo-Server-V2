@@ -48,9 +48,11 @@ dependencies {
     implementation("tools.jackson.module:jackson-module-kotlin")
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     // 들어온 W3C traceparent를 잇고(없으면 새로 시작) traceId·spanId를 MDC에 둔다. Feign 호출에도 traceparent를 싣는다.
-    // Tempo가 아직 없어 span exporter는 넣지 않는다(spring-boot-starter-opentelemetry는 OTLP exporter를 함께 가져온다)
     implementation("org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry")
     implementation("io.micrometer:micrometer-tracing-bridge-otel")
+    // span을 OTLP/HTTP로 내보낸다. OTLP_TRACING_ENDPOINT가 비면 내보내지 않는다(OtlpTracingConfig).
+    // spring-boot-starter-opentelemetry는 OTLP 메트릭 레지스트리까지 가져오므로 exporter만 넣는다
+    implementation("io.opentelemetry:opentelemetry-exporter-otlp")
     implementation("io.github.openfeign:feign-micrometer")
     implementation("net.logstash.logback:logstash-logback-encoder:9.0")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")

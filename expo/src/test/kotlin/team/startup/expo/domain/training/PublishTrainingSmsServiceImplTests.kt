@@ -1,6 +1,7 @@
 package team.startup.expo.domain.training
 
 import io.kotest.matchers.shouldBe
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.apache.kafka.clients.producer.MockProducer
 import org.apache.kafka.common.KafkaException
 import org.apache.kafka.common.serialization.StringSerializer
@@ -17,6 +18,7 @@ import team.startup.expo.domain.training.repository.TrainingSmsOutboxRepository.
 import team.startup.expo.domain.training.service.TrainingDependenciesClient
 import team.startup.expo.domain.training.service.TrainingSmsOutboxSupport
 import team.startup.expo.domain.training.service.impl.PublishTrainingSmsServiceImpl
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import team.startup.expo.global.kafka.OutboxKafkaConfig
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
@@ -47,6 +49,7 @@ class PublishTrainingSmsServiceImplTests {
             PublishTrainingSmsServiceImpl(
                 outbox,
                 OutboxKafkaConfig().outboxKafkaTemplate(producers),
+                KafkaPublishMetrics(SimpleMeterRegistry()),
                 dependencies,
                 JsonMapper.builder().build(),
                 batchSize = 20,

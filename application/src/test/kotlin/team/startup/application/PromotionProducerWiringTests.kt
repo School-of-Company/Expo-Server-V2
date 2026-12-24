@@ -1,5 +1,6 @@
 package team.startup.application
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.apache.kafka.clients.producer.MockProducer
 import org.apache.kafka.common.serialization.StringSerializer
 import org.junit.jupiter.api.Assertions.assertNull
@@ -13,6 +14,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 import team.startup.application.domain.application.repository.ProgramPromotionRepository
 import team.startup.application.domain.application.repository.PromotionOfferRepository
 import team.startup.application.domain.application.service.ReconcileProgramSessionService
+import team.startup.application.domain.application.service.impl.KafkaPublishMetrics
 import team.startup.application.domain.application.service.impl.PreregisterSessionLedger
 import team.startup.application.domain.application.service.impl.PreregisterWaitlist
 import team.startup.application.domain.application.service.impl.ProgramPromotionPolicy
@@ -32,6 +34,7 @@ class PromotionProducerWiringTests {
         ApplicationContextRunner()
             .withBean(ObjectMapper::class.java, { ObjectMapper() })
             .withBean(Clock::class.java, { Clock.systemUTC() })
+            .withBean(KafkaPublishMetrics::class.java, { KafkaPublishMetrics(SimpleMeterRegistry()) })
             .withUserConfiguration(ProgramPromotionPublisher::class.java, PromotionOfferScheduler::class.java)
             .withBean("promotionProducer", KafkaTemplate::class.java, { promotion })
             .withBean("programPromotionScheduler", ThreadPoolTaskScheduler::class.java, { ThreadPoolTaskScheduler() })

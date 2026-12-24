@@ -370,6 +370,10 @@ class PreregisterSessionAdditionHttpTests {
                                 saveParticipants(requestBody)
                             }
 
+                            path.startsWith(ParticipantTypeFixtures.PATH) -> {
+                                200 to ParticipantTypeFixtures.json()
+                            }
+
                             path.endsWith("/preregister-session") || path.contains("/standard-registrations/") ||
                                 path.contains("cancellation-guard/") -> {
                                 204 to ""
