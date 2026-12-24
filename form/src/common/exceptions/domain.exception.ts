@@ -323,6 +323,24 @@ export class ExternalServiceUnavailableException extends DomainException {
 }
 
 /**
+ * 이 서비스의 DB가 일시적으로 답하지 못했을 때(연결 끊김, 풀 대기 초과, 쿼리 시간 제한 초과 등).
+ *
+ * `EXTERNAL_SERVICE_UNAVAILABLE`과 따로 두는 이유: 그 코드는 다른 서비스의 장애라 Discord 알림에서 제외하지만, 이
+ * 오류는 이 서비스가 살펴야 하므로 계속 알린다. 커밋 중에 연결이 끊기면 쓰기가 이미 반영됐을 수도 있다.
+ */
+export class TemporarilyUnavailableException extends DomainException {
+  constructor(cause: Error) {
+    super(
+      ErrorCode.TEMPORARILY_UNAVAILABLE,
+      '일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+    // 알림에 원본 스택이 실려야 무엇이 어디서 실패했는지 보인다. 응답 바디에는 실리지 않는다.
+    this.stack = cause.stack;
+  }
+}
+
+/**
  * 삭제된 박람회에 폼·설문을 만들려 할 때. 박람회가 삭제되면 그 박람회의 데이터는 모두 지워지고 새로
  * 만들 수도 없다(삭제와 겹친 생성이 지워졌어야 할 데이터를 되살리지 않게 막는다).
  */

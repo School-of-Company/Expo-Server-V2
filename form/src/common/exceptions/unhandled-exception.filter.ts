@@ -10,7 +10,9 @@ import type { Request } from 'express';
 import {
   ExternalServiceUnavailableException,
   ProgramFormReservationUnavailableException,
+  TemporarilyUnavailableException,
 } from './domain.exception.js';
+import { isTransientDbError } from './postgres-error.util.js';
 
 /** 의존 서비스 장애라 이 서비스의 버그가 아니다. WARN으로 남겨 Grafana 알림에서 뺀다. */
 const DEPENDENCY_FAILURES = [
@@ -26,7 +28,8 @@ export function maskPath(path: string): string {
 /**
  * 처리되지 않은 예외와 5xx를 ERROR 로그로 남긴다. Grafana가 Loki의 ERROR 로그로 Discord에 알린다.
  * 요청 바디(전화번호·설문 답변)는 남기지 않는다. traceId는 로거가 붙인다.
- * 응답은 Nest 기본 필터에 맡겨서 바디 모양이 바뀌지 않는다.
+ * 응답은 Nest 기본 필터에 맡겨서 바디 모양이 바뀌지 않는다. 아무도 처리하지 않은 일시적 DB 오류({@link isTransientDbError})는
+ * 원본 오류를 ERROR로 남긴 뒤 내부 정보 없이 503으로 응답한다.
  */
 @Catch()
 export class UnhandledExceptionFilter extends BaseExceptionFilter {
@@ -34,7 +37,12 @@ export class UnhandledExceptionFilter extends BaseExceptionFilter {
 
   override catch(exception: unknown, host: ArgumentsHost): void {
     this.log(exception, host);
-    super.catch(exception, host);
+    super.catch(
+      isTransientDbError(exception)
+        ? new TemporarilyUnavailableException(exception as Error)
+        : exception,
+      host,
+    );
   }
 
   private log(exception: unknown, host: ArgumentsHost): void {

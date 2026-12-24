@@ -97,6 +97,10 @@ class FieldVisitInitialPartyTests {
                             200 to form
                         }
 
+                        path.startsWith(ParticipantTypeFixtures.PATH) -> {
+                            200 to ParticipantTypeFixtures.json()
+                        }
+
                         path.endsWith("/field-visit-participants") -> {
                             createParticipants(mapper.readTree(sent))
                         }
