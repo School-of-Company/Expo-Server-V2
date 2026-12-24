@@ -12,6 +12,7 @@ describe('DiscordWebhookClient', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('웹훅 URL이 없으면 보내지 않고 true를 돌려준다', async () => {
@@ -52,7 +53,7 @@ describe('DiscordWebhookClient', () => {
   });
 
   it('응답이 실패면 false를 돌려주고 오류 로그를 남긴다', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 429 }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 400 }));
     const errorLog = vi
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => undefined);
@@ -60,7 +61,7 @@ describe('DiscordWebhookClient', () => {
     await expect(
       clientWith('https://discord.test/hook').send(message),
     ).resolves.toBe(false);
-    expect(String(errorLog.mock.calls[0]?.[0])).toContain('429');
+    expect(String(errorLog.mock.calls[0]?.[0])).toContain('400');
   });
 
   it('시간 초과·연결 실패면 던지지 않고 false를 돌려주며 URL은 로그에 남기지 않는다', async () => {
@@ -71,12 +72,68 @@ describe('DiscordWebhookClient', () => {
     const errorLog = vi
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => undefined);
+    vi.useFakeTimers();
 
-    await expect(
-      clientWith('https://discord.test/secret').send(message),
-    ).resolves.toBe(false);
+    const sent = clientWith('https://discord.test/secret').send(message);
+    await vi.runAllTimersAsync();
+    await expect(sent).resolves.toBe(false);
     const logged = String(errorLog.mock.calls[0]?.[0]);
     expect(logged).toContain('TimeoutError');
     expect(logged).not.toContain('secret');
+  });
+
+  const response = (status: number, retryAfter?: string) => ({
+    ok: status < 300,
+    status,
+    headers: new Headers(
+      retryAfter === undefined ? {} : { 'Retry-After': retryAfter },
+    ),
+  });
+
+  it('429 뒤에 성공하면 다시 보내고 true를 돌려준다', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(429))
+      .mockResolvedValueOnce(response(200));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.useFakeTimers();
+
+    const sent = clientWith('https://discord.test/hook').send(message);
+    await vi.runAllTimersAsync();
+
+    await expect(sent).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('Retry-After만큼 기다린 뒤 다시 보낸다', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(429, '3'))
+      .mockResolvedValueOnce(response(204));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.useFakeTimers();
+
+    const sent = clientWith('https://discord.test/hook').send(message);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(sent).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('5xx가 세 번 나면 false를 돌려준다', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const fetchMock = vi.fn().mockResolvedValue(response(503));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.useFakeTimers();
+
+    const sent = clientWith('https://discord.test/hook').send(message);
+    await vi.runAllTimersAsync();
+
+    await expect(sent).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
