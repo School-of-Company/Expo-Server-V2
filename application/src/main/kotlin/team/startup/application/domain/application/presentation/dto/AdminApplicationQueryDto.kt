@@ -51,7 +51,7 @@ data class AdminApplicationQuery(
     @field:Min(1) @field:Max(100) val size: Int = 20,
     val sort: AdminApplicationSort = AdminApplicationSort.CREATED_DESC,
     @field:Size(min = 1, max = 50) val q: String? = null,
-    @field:Size(min = 1, max = 50) val occupation: String? = null,
+    @field:Size(min = 1, max = 30) val occupation: String? = null,
     @field:Schema(description = "제출 당시 회차 시작 일시(KST 로컬)의 날짜", example = "2026-10-12")
     val eventDate: LocalDate? = null,
 ) {
