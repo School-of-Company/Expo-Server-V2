@@ -1,5 +1,5 @@
-# Discord contact point and message template (alerting/README.md). Copy into Grafana's provisioning/alerting/.
-# The webhook URL comes from the Grafana container env ERROR_ALERT_DISCORD_WEBHOOK_URL. Never write the URL here.
+# Discord contact point and message template (alerting/README.md). Commit into Expo-Monitoring grafana/provisioning/alerting/.
+# The webhook URL comes from the Grafana process env (pm2) ERROR_ALERT_DISCORD_WEBHOOK_URL. Never write the URL here.
 apiVersion: 1
 
 templates:

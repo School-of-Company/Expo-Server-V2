@@ -7,7 +7,7 @@
 | [`digest-rs`](digest-rs) | Prometheus, Grafana, Loki를 읽어 일일·주간 요약을 Discord로 보내는 도구 (Rust) |
 | `dev` | 요약 도구의 동등성 검증 스크립트 |
 | [`tempo`](tempo) | 분산 trace 저장소 Grafana Tempo와 Alloy·Grafana 연결 설정 (서버에 손으로 적용) |
-| [`alerting`](alerting) | 처리하지 못한 예외를 Grafana 알림으로 Discord에 보내는 설정 (서버에 손으로 적용) |
+| [`alerting`](alerting) | 처리하지 못한 예외를 Grafana 알림으로 Discord에 보내는 설정 (Expo-Monitoring에 커밋해 적용) |
 
 ## 기술 스택
 

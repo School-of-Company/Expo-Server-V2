@@ -1,6 +1,6 @@
-# Alert rule: any ERROR log line in Loki (alerting/README.md). Copy into Grafana's provisioning/alerting/.
+# Alert rule: any ERROR log line in Loki (alerting/README.md). Commit into Expo-Monitoring grafana/provisioning/alerting/.
 # Before you copy: set datasourceUid to the uid of the existing Loki data source (GET /api/datasources).
-# `$$` stops Grafana from reading `${...}` and `$` as an environment variable.
+# Write `$` once: Grafana does not unescape `$$` in alert rule provisioning (checked on 11.3.0, 11.5.1, 13.2.7).
 apiVersion: 1
 
 groups:
@@ -18,13 +18,13 @@ groups:
         labels:
           severity: error
         annotations:
-          summary: '{{ $$labels.service }} ERROR {{ $$labels.error }}'
+          summary: '{{ $labels.service }} ERROR {{ $labels.error }}'
         data:
           - refId: A
             datasourceUid: loki
             queryType: instant
             relativeTimeRange:
-              from: 60
+              from: 90
               to: 0
             model:
               refId: A
@@ -33,17 +33,21 @@ groups:
               # `level` is a Loki stream label (digest-rs uses it); the rest are JSON keys of the Expo log standard.
               # Dependency-outage errors (form filter ignored them) are expected and do not alert.
               # exception: first token of stack_trace. path: from the access line "<METHOD> <path> status: <code>".
-              # error: exception class, else the message with digits replaced. QR tokens in paths are masked.
+              # error: exception class, else the masked message with digits replaced. QR tokens in paths are masked.
+              # HttpAccess lines are dropped: a 5xx without an exception log is left to ServiceHigh5xxRate.
+              # Mask like digest-rs/src/mask.rs (email, UUID, key=value secrets); newlines and backticks become spaces.
+              # offset 30s: a line that reaches Loki a few seconds late is still counted (window = now-90s..now-30s).
               expr: |
                 sum by (service, error, exception, path) (
                   count_over_time(
-                    {level="ERROR"}
+                    {level="ERROR"} | module != "HttpAccess"
                       !~ `ExternalServiceUnavailableException|ProgramFormReservationUnavailableException`
                       | json service="service", message="message", stack="stack_trace", traceId="traceId"
-                      | label_format exception=`{{ regexReplaceAll "(?s)^(?:([^\\s:]*).*)?$$" .stack "$${1}" }}`, path=`{{ regexReplaceAll "(?s)^(?:[A-Z]+ (\\S+) status: .*|.*)$$" .message "$${1}" }}`
+                      | label_format exception=`{{ regexReplaceAll "(?s)^(?:([^\\s:]*).*)?$" .stack "${1}" }}`, path=`{{ regexReplaceAll "(?s)^(?:[A-Z]+ (\\S+) status: .*|.*)$" .message "${1}" }}`
                       | label_format path=`{{ regexReplaceAll "/surveys/qr/[^/]+" .path "/surveys/qr/***" }}`, message=`{{ regexReplaceAll "/surveys/qr/[^/ ]+" .message "/surveys/qr/***" }}`
+                      | label_format message=`{{ regexReplaceAll "[\\r\\n\\x60]+" (regexReplaceAll "(?i)(password|passwd|pwd|token|secret|authorization|api[_-]?key)([\"']?\\s*[:=]\\s*[\"']?)(?:(?:bearer|basic)\\s+)?[^\\s\"',;}&]+" (regexReplaceAll "\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b" (regexReplaceAll "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}" .message "***") "***") "${1}${2}***") " " }}`
                       | label_format error=`{{ if .exception }}{{ .exception }}{{ else }}{{ regexReplaceAll "[0-9]+" (trunc 120 .message) "N" }}{{ end }}`
-                    [1m]
+                    [1m] offset 30s
                   )
                 )
           - refId: B
