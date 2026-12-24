@@ -16,23 +16,23 @@ concurrency:
 
 jobs:
   pr-title:
-    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+    # 릴리스 PR(develop -> main)은 school-of-release 가 제목을 정한다. 기본 토큰으로 고친 제목은 이 검사를 다시 돌리지 않으므로
+    # 처음부터 건너뛴다 (건너뜀은 통과로 본다).
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !(github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'develop' &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: PR 제목 형식 검증
         env:
           TITLE: ${{ github.event.pull_request.title }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
-          if [[ "$BASE_REF" == "main" && "$TITLE" =~ ^v[0-9]{8}\.[0-9]+$ ]]; then
-            exit 0
-          fi
           scope='(application|attendance|config|excel|expo|form|gateway|monitoring|notification|spo|user|global|ci/cd)'
           if [[ ! "$TITLE" =~ ^\[$scope(,\ ?$scope)*\]\ .+ ]]; then
             echo "PR 제목은 '[scope] 설명' 형식이어야 합니다 (예: [user] 로그인 오류 수정, [global] 문서 정리)." >&2
             echo "scope 는 폴더 이름, global, ci/cd 중 하나입니다. 여러 개는 쉼표로 구분합니다." >&2
-            echo "main 으로 가는 릴리스 PR 은 'vYYYYMMDD.n' 형식을 씁니다 (예: v20261222.1)." >&2
             echo "현재 제목: $TITLE" >&2
             exit 1
           fi
