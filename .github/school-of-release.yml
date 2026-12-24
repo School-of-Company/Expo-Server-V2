@@ -1,0 +1,7 @@
+version: 1
+scheme: calver
+branches:
+  from: develop
+  to: main
+notes: summary # 포함된 PR 번호의 범위 한 줄
+ci: [CI] # CI 가 끝나면 릴리스 PR 의 위험도를 다시 계산한다
