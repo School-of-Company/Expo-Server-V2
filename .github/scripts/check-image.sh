@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# 빌드한 이미지를 짧게 띄워, 빌드는 되지만 실행하면 깨지는 문제를 잡는다.
-#   .github/scripts/check-image.sh <이미지>
-# 확인하는 것:
-#   1. 비루트 사용자로 실행된다 (이미지 설정과 실제 컨테이너 안의 uid 둘 다)
-#   2. 진입 파일이 이미지에 있다 (java -jar X, node X, 또는 실행 파일)
-#   3. 이름이 _DIR 또는 _DIRECTORY로 끝나는 환경변수가 가리키는 폴더에 그 사용자가 쓸 수 있다
-# 셸이 없는 이미지(distroless)는 1의 실제 uid 확인과 3을 건너뛴다.
+# 이미지의 비루트 실행, 진입 파일, 쓰기 폴더를 확인한다. 사용법: check-image.sh <이미지>
 set -euo pipefail
 
 IMAGE=${1:?usage: $0 <image>}
