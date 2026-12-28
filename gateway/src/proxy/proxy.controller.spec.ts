@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { createProxyMiddleware } from 'http-proxy-middleware';
 import { GatewayConfigService } from '../config/gateway-config.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { HttpDrain } from './http-drain';
@@ -13,6 +14,7 @@ import {
 } from './upstream-timeout';
 
 jest.mock('./upstream-agent');
+jest.mock('http-proxy-middleware');
 
 describe('ProxyController shutdown', () => {
   it('destroys the upstream agent only after the HTTP server has closed', async () => {
@@ -50,4 +52,30 @@ describe('ProxyController shutdown', () => {
 
     expect(order).toEqual(['http server closed', 'agent destroyed']);
   });
+
+  it.each([
+    [true, 'close'],
+    [false, 'keep-alive'],
+  ])(
+    'when draining=%s it answers with `Connection: %s`',
+    (draining, expected) => {
+      new ProxyController(
+        {} as RouteResolverService,
+        {} as LoadBalancerService,
+        {} as MetricsService,
+        {
+          getCorsAllowedOrigins: () => undefined,
+        } as unknown as GatewayConfigService,
+        { draining } as HttpDrain,
+        0,
+        0,
+      );
+      const options = jest.mocked(createProxyMiddleware).mock.lastCall![0];
+      const proxyRes = { headers: { connection: 'keep-alive' } };
+
+      options.on!.proxyRes!(proxyRes, {}, {});
+
+      expect(proxyRes.headers.connection).toBe(expected);
+    },
+  );
 });
