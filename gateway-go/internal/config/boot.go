@@ -33,8 +33,9 @@ func ReadEnv(lookup func(string) (string, bool)) (Env, error) {
 
 // ListenPort 는 PORT 환경 변수, 설정의 port, 3000 순서로 고른다. 범위를 벗어난 값은 net.Listen 이 거부한다.
 func ListenPort(env string, configured float64) string {
-	if port, err := strconv.Atoi(strings.TrimSpace(env)); err == nil && port != 0 {
-		return strconv.Itoa(port)
+	port, err := strconv.ParseFloat(strings.TrimSpace(env), 64)
+	if port != 0 && (err == nil || errors.Is(err, strconv.ErrRange)) {
+		configured = port // 숫자지만 포트가 아닌 값도 그대로 넘긴다. 조용히 다른 포트로 시작하지 않는다.
 	}
 	if configured != 0 {
 		return strconv.FormatFloat(configured, 'f', -1, 64)
@@ -47,8 +48,9 @@ func ListenPort(env string, configured float64) string {
 func Fetch(ctx context.Context, env Env) (*Config, error) {
 	base, err := url.Parse(env.ConfigServerURL)
 	// URL 에 적힌 비밀번호는 오류와 로그로 샌다. Node 의 fetch 처럼 거부한다.
-	if err != nil || base.User != nil {
-		return nil, errors.New("CONFIG_SERVER_URL is not a valid URL without credentials")
+	// "user:pw@host" 는 scheme 이 "user" 인 URL 로 읽혀 User 가 비므로 scheme 과 host 도 확인한다.
+	if err != nil || base.User != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
+		return nil, errors.New("CONFIG_SERVER_URL must be an http(s) URL without credentials")
 	}
 	target := strings.TrimRight(env.ConfigServerURL, "/") + "/configs/gateway/" + url.PathEscape(env.Profile)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)

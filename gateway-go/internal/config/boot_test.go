@@ -36,6 +36,8 @@ func TestListenPort(t *testing.T) {
 		want   string
 	}{
 		{"4000", 3100, "4000"}, {" 4000 ", 0, "4000"}, {"", 3100, "3100"}, {"", 0, "3000"}, {"0", 3100, "3100"}, {"abc", 0, "3000"},
+		// 숫자지만 포트가 아닌 값은 다른 포트로 바꾸지 않는다. net.Listen 이 거부해야 한다.
+		{"4000.5", 3100, "4000.5"}, {"99999999999999999999", 3100, "100000000000000000000"}, {"-1", 3100, "-1"}, {"4e3", 3100, "4000"},
 	} {
 		if got := ListenPort(tc.env, tc.config); got != tc.want {
 			t.Errorf("ListenPort(%q, %v) = %s, want %s", tc.env, tc.config, got, tc.want)
@@ -74,14 +76,16 @@ func TestFetchFailures(t *testing.T) {
 
 	env := Env{ConfigServerURL: server.URL, Profile: "dev", ConfigServerPassword: "secret-pw"}
 	for name, set := range map[string]func(){
-		"404":        func() { status, body = 404, "leaked-body" },
-		"401":        func() { status, body = 401, "leaked-body" },
-		"503":        func() { status, body = 503, "leaked-body" },
-		"JSON 아님":    func() { status, body = 200, "leaked-body" },
-		"형식 오류":      func() { status, body = 200, `{"jwt":{"publicKey":"leaked-body"}}` },
-		"연결 거부":      func() { env.ConfigServerURL = closed.URL },
-		"URL 에 비밀번호": func() { env.ConfigServerURL = strings.Replace(server.URL, "http://", "http://u:secret-pw@", 1) },
-		"URL 오류":     func() { env.ConfigServerURL = "http://u:secret-pw@bad host" },
+		"404":           func() { status, body = 404, "leaked-body" },
+		"401":           func() { status, body = 401, "leaked-body" },
+		"503":           func() { status, body = 503, "leaked-body" },
+		"JSON 아님":       func() { status, body = 200, "leaked-body" },
+		"형식 오류":         func() { status, body = 200, `{"jwt":{"publicKey":"leaked-body"}}` },
+		"연결 거부":         func() { env.ConfigServerURL = closed.URL },
+		"URL 에 비밀번호":    func() { env.ConfigServerURL = strings.Replace(server.URL, "http://", "http://u:secret-pw@", 1) },
+		"scheme 없는 URL": func() { env.ConfigServerURL = "user:secret-pw@config.example" },
+		"host 없는 URL":   func() { env.ConfigServerURL = "http:secret-pw@config.example" },
+		"URL 오류":        func() { env.ConfigServerURL = "http://u:secret-pw@bad host" },
 	} {
 		env.ConfigServerURL = server.URL
 		set()
