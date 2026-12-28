@@ -5,8 +5,8 @@ import { ErrorCode } from './error-code.enum.js';
  * 비즈니스 규칙 위반을 나타내는 예외.
  *
  * 응답 바디를 문자열이 아니라 `{ code, message }` 객체로 들고 있는 게 중요하다 —
- * `dicoshot-nest`가 전역 catch-all 필터로 `exception.getResponse()`를 그대로 내보내기 때문에,
- * 이렇게 해두면 어느 필터가 먼저 잡든(우리 필터든, Dicoshot이든, Nest 기본이든) 같은 형식이 나간다.
+ * 전역 catch-all 필터(`UnhandledExceptionFilter`, Nest 기본 필터)가 `exception.getResponse()`를 그대로 내보내기 때문에,
+ * 이렇게 해두면 어느 필터가 먼저 잡든(우리 필터든, catch-all 필터든) 같은 형식이 나간다.
  */
 export class DomainException extends HttpException {
   constructor(
