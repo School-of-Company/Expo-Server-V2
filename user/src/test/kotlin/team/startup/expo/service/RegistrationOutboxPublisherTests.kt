@@ -24,6 +24,7 @@ import team.startup.expo.global.kafka.RegistrationEventProperties
 import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDateTime
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 class RegistrationOutboxPublisherTests :
     BehaviorSpec({
@@ -61,6 +62,10 @@ class RegistrationOutboxPublisherTests :
         fun failure(): CompletableFuture<SendResult<String, String>> = CompletableFuture.failedFuture(IllegalStateException("broker down"))
 
         fun rejected(): CompletableFuture<SendResult<String, String>> = CompletableFuture.failedFuture(RecordTooLargeException("too large"))
+
+        // send가 돌아온 뒤에야 끝나는 응답
+        fun late(response: CompletableFuture<SendResult<String, String>>): CompletableFuture<SendResult<String, String>> =
+            CompletableFuture.runAsync({}, CompletableFuture.delayedExecutor(20, TimeUnit.MILLISECONDS)).thenCompose { response }
 
         fun reset() {
             clearMocks(repository, kafkaTemplate)
@@ -150,6 +155,33 @@ class RegistrationOutboxPublisherTests :
                 then("연달아 두 건이 실패한 뒤의 실패는 시도로 세지 않고 격리하지 않는다") {
                     events.map { it.attempts } shouldBe listOf(5, 5, 4, 4)
                     events[2].quarantinedAt shouldBe null
+                }
+            }
+        }
+
+        given("보낸 순서대로 실패, 성공, 실패, 실패로 끝나는 이벤트 네 건이 있을 때") {
+            `when`("바로 끝난 응답과 늦게 끝난 응답을 가능한 모든 조합으로 섞으면") {
+                val responses = listOf(failure(), sent, failure(), failure())
+                val judgements =
+                    (0 until 16).map { lateBits ->
+                        reset()
+                        val events = (1L..4L).map { event("e$it", it) }
+                        every { repository.findPendingForUpdate(any(), any()) } returns events
+                        responses.forEachIndexed { index, response ->
+                            val isLate = (lateBits shr index) % 2 == 1
+                            every { kafkaTemplate.send(any<String>(), "$EXPO:${index + 1}", any()) } answers {
+                                if (isLate) late(response) else response
+                            }
+                        }
+
+                        publisher.publishPending()
+
+                        events.map { Triple(it.publishedAt != null, it.attempts, it.lastError) }
+                    }
+
+                then("응답 속도와 상관없이 네 건의 판정이 같다") {
+                    val failed = Triple(false, 1, "java.lang.IllegalStateException: broker down")
+                    judgements.distinct() shouldBe listOf(listOf(failed, Triple(true, 0, null), failed, failed))
                 }
             }
         }

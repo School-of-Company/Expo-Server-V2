@@ -34,8 +34,8 @@ import java.util.concurrent.TimeUnit
  * 이벤트를 가져가는 일을 막고, 결과를 남기기 전에 죽은 릴레이의 이벤트는 기한이 지나면 다시 가져가 같은 `eventId`로 보낸다.
  *
  * 순서는 참가자(`participationType`, `participantId`) 단위로 지킨다. 한 회차에는 참가자당 한 건만 보내고, 한 건이 실패하면
- * 시도 횟수를 올리고 다른 참가자의 이벤트는 계속 보낸다. 레코드 거부가 아닌 실패가 연달아 [MAX_FAILURES_IN_ROW]건이면 브로커 장애로 보고
- * 새 전송을 멈추며, 그 뒤의 실패는 시도로 세지 않는다.
+ * 시도 횟수를 올리고 다른 참가자의 이벤트는 계속 보낸다. 레코드 거부가 아닌 실패가 보낸 순서로 연달아 [MAX_FAILURES_IN_ROW]건이면
+ * 브로커 장애로 보고 그 뒤의 실패는 시도로 세지 않는다. `send`가 연달아 [MAX_FAILURES_IN_ROW]건 바로 실패하면 새 전송도 멈춘다.
  *
  * 지속 실패는 격리한다([RegistrationOutboxEvent.quarantinedAt]). payload를 읽을 수 없으면 바로, Kafka가 레코드 자체를
  * 거부하면([isRecordRejected]) 시도가 [MAX_ATTEMPTS]번에 이른 그 자리에서 격리하고 다음 이벤트로 넘어간다. 그 밖의 실패는
@@ -103,9 +103,9 @@ class RegistrationOutboxPublisher(
         events: List<RegistrationOutboxEvent>,
         sendDeadline: LocalDateTime,
     ): Int {
-        val round = Round()
         val participants = mutableSetOf<Pair<ParticipationType, Long>>()
         val sendings = mutableListOf<Sending>()
+        var sendFailuresInRow = 0
         for (event in events) {
             if (LocalDateTime.now().isAfter(sendDeadline)) break
             // 앞 이벤트의 결과를 아직 모르므로 같은 참가자의 뒤 이벤트는 다음 회차로 미룬다
@@ -118,14 +118,14 @@ class RegistrationOutboxPublisher(
                     quarantine(event)
                     continue
                 }
-            if (!sending.result.isDone) {
-                sendings += sending
-                continue
-            }
-            // 메타데이터를 못 받는 장애는 send가 max.block.ms만큼 막혔다가 실패로 끝난다. 건마다 막히지 않게 바로 확인한다
-            settle(sending, round, System.nanoTime())
-            if (round.failuresInRow >= MAX_FAILURES_IN_ROW) break
+            sendings += sending
+            // 메타데이터를 못 받는 장애는 send가 max.block.ms만큼 막혔다가 실패로 끝난다. 건마다 막히지 않게 새 전송을 멈춘다
+            val failedAtOnce = sending.result.isCompletedExceptionally && !isRecordRejected(sending.result.exceptionNow())
+            sendFailuresInRow = if (failedAtOnce) sendFailuresInRow + 1 else 0
+            if (sendFailuresInRow >= MAX_FAILURES_IN_ROW) break
         }
+        // 응답이 온 순서로 판정하면 결과가 같아도 응답 속도에 따라 시도 횟수가 달라진다. 모두 보낸 순서로 판정한다
+        val round = Round()
         val waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(SEND_TIMEOUT_SECONDS)
         sendings.forEach { settle(it, round, waitUntil) }
         if (round.published > 0) round.failed.filter { it.attempts >= MAX_ATTEMPTS }.forEach(::quarantine)
@@ -173,7 +173,7 @@ class RegistrationOutboxPublisher(
     }
 
     /** 브로커 상태와 무관하게 그 레코드만 계속 실패하는 오류. */
-    private fun isRecordRejected(exception: Exception): Boolean =
+    private fun isRecordRejected(exception: Throwable): Boolean =
         when (NestedExceptionUtils.getMostSpecificCause(exception)) {
             is RecordTooLargeException, is RecordBatchTooLargeException, is InvalidRecordException -> true
             else -> false
