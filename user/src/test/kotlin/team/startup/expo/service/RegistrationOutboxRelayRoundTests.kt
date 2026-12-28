@@ -29,7 +29,7 @@ class RegistrationOutboxRelayRoundTests :
 
                 RegistrationOutboxRelay(publisher).relay()
 
-                then("다른 예약 작업이 밀리지 않게 10회차에서 멈춘다") {
+                then("10회차에서 멈추고 남은 이벤트는 다음 주기로 미룬다") {
                     verify(exactly = 10) { publisher.publishPending() }
                 }
             }

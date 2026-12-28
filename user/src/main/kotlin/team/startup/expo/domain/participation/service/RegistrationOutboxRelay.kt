@@ -29,7 +29,7 @@ class RegistrationOutboxRelay(
     }
 
     private companion object {
-        // 스케줄러 스레드가 하나라 적체가 길어도 다른 @Scheduled 작업이 밀리지 않게 한 주기의 회차를 제한한다
+        // 적체가 길어도 한 번의 실행이 끝나게 회차를 제한한다. 다른 @Scheduled 작업은 따로 둔 스레드에서 돈다(spring.task.scheduling.pool.size)
         const val MAX_ROUNDS = 10
     }
 }
