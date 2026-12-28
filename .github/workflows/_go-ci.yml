@@ -1,0 +1,48 @@
+name: Go CI (reusable)
+
+# Go 서비스의 CI 본체. ci.yml 이 호출한다.
+on:
+  workflow_call:
+    inputs:
+      folder:
+        description: 서비스 폴더 이름
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.folder }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # 외부 모듈이 없으면 go.sum 도 없다. 캐시 키는 go.mod 로 만든다
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: ${{ inputs.folder }}/go.mod
+          cache-dependency-path: ${{ inputs.folder }}/go.mod
+
+      - name: 포맷 검사
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "::error::gofmt 가 필요한 파일이 있습니다: $(tr '\n' ' ' <<< "$files")"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: 테스트
+        run: go test -race ./...
+
+      - name: 빌드
+        run: CGO_ENABLED=0 go build -o /dev/null .

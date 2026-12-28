@@ -33,6 +33,7 @@ jobs:
     outputs:
       kotlin: ${{ steps.select.outputs.kotlin }}
       node: ${{ steps.select.outputs.node }}
+      go: ${{ steps.select.outputs.go }}
       form: ${{ steps.select.outputs.form }}
       monitoring: ${{ steps.select.outputs.monitoring }}
       workflows: ${{ steps.select.outputs.workflows }}
@@ -51,7 +52,7 @@ jobs:
           SERVICES: ${{ inputs.services }}
         run: |
           config=.github/ci-services.json
-          all=$(jq -r '[.kotlin[].folder] + .node + ["form", "monitoring"] | join(" ")' "$config")
+          all=$(jq -r '[.kotlin[].folder] + .node + .go + ["form", "monitoring"] | join(" ")' "$config")
 
           # 서비스 폴더를 추가하고 목록에 넣지 않으면 그 폴더는 CI 없이 통과한다. 여기서 막는다.
           unknown=$(comm -23 <(git ls-tree -d --name-only HEAD | grep -v '^\.' | sort) <(tr ' ' '\n' <<< "$all" | sort))
@@ -89,6 +90,7 @@ jobs:
           {
             echo "kotlin=$(jq -c --arg s " $selected " '{include: [.kotlin[] | select(.folder as $f | $s | contains(" " + $f + " "))]}' "$config")"
             echo "node=$(jq -c --arg s " $selected " '[.node[] | select(. as $f | $s | contains(" " + $f + " "))]' "$config")"
+            echo "go=$(jq -c --arg s " $selected " '[.go[] | select(. as $f | $s | contains(" " + $f + " "))]' "$config")"
             echo "form=$(has form)"
             echo "monitoring=$(has monitoring)"
             echo "workflows=$workflows"
@@ -123,6 +125,18 @@ jobs:
       matrix:
         folder: ${{ fromJSON(needs.changes.outputs.node) }}
     uses: ./.github/workflows/_node-ci.yml
+    with:
+      folder: ${{ matrix.folder }}
+
+  go:
+    name: ${{ matrix.folder }}
+    needs: changes
+    if: needs.changes.outputs.go != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: ${{ fromJSON(needs.changes.outputs.go) }}
+    uses: ./.github/workflows/_go-ci.yml
     with:
       folder: ${{ matrix.folder }}
 
@@ -185,7 +199,7 @@ jobs:
         run: bash .github/scripts/check-image.sh "ci/${CONTEXT//\//-}:${GITHUB_SHA::12}"
 
   ci-ok:
-    needs: [changes, kotlin, node, form, monitoring, workflows, docker]
+    needs: [changes, kotlin, node, go, form, monitoring, workflows, docker]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

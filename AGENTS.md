@@ -4,6 +4,7 @@ with its own build, its own rules and its own deployment. There is no root build
 | Folder | Stack | Notes |
 |---|---|---|
 | `gateway` | NestJS (npm) | Proxy, JWT check, rate limit |
+| `gateway-go` | Go | Replacement for `gateway`. Do not deploy it yet; see its `README.md` |
 | `config` | NestJS (npm) | Serves configuration to the other services |
 | `user` | Kotlin, Spring Boot (Gradle) | |
 | `expo` | Kotlin, Spring Boot (Gradle) | |
