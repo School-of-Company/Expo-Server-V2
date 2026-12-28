@@ -50,10 +50,10 @@ func (s segment) match(actual string) bool {
 // 형식이 틀린 항목이 있으면 오류를 돌려준다. 오타가 조용히 무시되면 안 된다.
 func CompilePublicPaths(entries []string) (PublicPaths, error) {
 	rules := make(PublicPaths, 0, len(entries))
-	for _, entry := range entries {
+	for i, entry := range entries {
 		rule, ok := compileRule(entry)
 		if !ok {
-			return nil, fmt.Errorf("malformed entry %q", entry)
+			return nil, fmt.Errorf("malformed entry at [%d]", i)
 		}
 		rules = append(rules, rule)
 	}
@@ -88,8 +88,8 @@ func compileRule(entry string) (publicRule, bool) {
 }
 
 // Match 는 이 요청이 토큰 없이 열리는지 알린다. path 는 request.View 의 Path 다.
+// HTTP 메서드는 대소문자를 구별한다. `post` 는 `POST` 규칙에 맞지 않는다.
 func (p PublicPaths) Match(method, path string) bool {
-	method = strings.ToUpper(method)
 	return slices.ContainsFunc(p, func(rule publicRule) bool {
 		if rule.method == "" {
 			return request.HasPrefix(path, rule.prefix)

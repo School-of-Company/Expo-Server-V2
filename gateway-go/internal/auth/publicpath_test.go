@@ -1,6 +1,9 @@
 package auth
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
@@ -25,7 +28,7 @@ func TestPublicPathsMatch(t *testing.T) {
 		// 메서드 항목: 그 메서드와 그 경로만
 		{"POST", "/auth", true}, {"PATCH", "/auth", true}, {"POST", "/auth/", true}, {"POST", "/auth//", false},
 		{"DELETE", "/auth", false}, {"GET", "/auth", false}, {"PATCH", "/auth/signin", false}, {"POST", "/auth/withdraw", false},
-		{"POST", "/authorized", false}, {"post", "/auth", true},
+		{"POST", "/authorized", false}, {"post", "/auth", false},
 		// 자리표시자
 		{"POST", "/application/12", true}, {"POST", "/application/" + uuid + "/", true}, {"POST", "/application/admin", false},
 		{"GET", "/application/12", false}, {"POST", "/application", false}, {"POST", "/application/12/x", false},
@@ -54,5 +57,9 @@ func TestCompilePublicPathsValidation(t *testing.T) {
 		if _, err := CompilePublicPaths([]string{entry}); (err == nil) != want {
 			t.Errorf("CompilePublicPaths(%q) err = %v, want ok=%v", entry, err, want)
 		}
+	}
+	// 오류에는 값이 아니라 순번만 싣는다.
+	if _, err := CompilePublicPaths([]string{"/ok", "leaked value"}); err == nil || strings.Contains(err.Error(), "leaked") || !strings.Contains(err.Error(), "[1]") {
+		t.Errorf("err = %v", err)
 	}
 }
