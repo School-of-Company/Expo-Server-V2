@@ -16,14 +16,22 @@ func Require(verifier *Verifier, public PublicPaths, next http.Handler) http.Han
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		view := request.From(r)
 		if !public.Match(r.Method, view.Path) {
-			token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			token, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !isBearer {
+				unauthorized(w)
+				return
+			}
 			identity, err := verifier.Verify(token, time.Now())
 			if err != nil {
-				respond.JSON(w, http.StatusUnauthorized, respond.Error{Message: "Unauthorized", StatusCode: http.StatusUnauthorized})
+				unauthorized(w)
 				return
 			}
 			view.UserID, view.Role = identity.UserID, identity.Role
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func unauthorized(w http.ResponseWriter) {
+	respond.JSON(w, http.StatusUnauthorized, respond.Error{Message: "Unauthorized", StatusCode: http.StatusUnauthorized})
 }

@@ -282,6 +282,8 @@ func TestAuthentication(t *testing.T) {
 		"15분 초과": {bearer(map[string]any{"iat": unix - 60, "exp": unix + 841}), false}, "정확히 15분": {bearer(map[string]any{"iat": unix - 60, "exp": unix + 840}), true},
 		"iat 없음": {bearer(map[string]any{"iat": nil}), false}, "exp 없음": {bearer(map[string]any{"exp": nil}), false}, "sub 없음": {bearer(map[string]any{"sub": nil}), false},
 		"CRLF sub": {bearer(map[string]any{"sub": "user\r\nX-User-Role: ADMIN"}), false}, "바뀐 토큰": {bearer(nil) + "A", false},
+		"scheme 없는 유효한 토큰": {"Authorization: " + token(nil), false}, "Basic 과 유효한 토큰": {"Authorization: Basic " + token(nil), false},
+		"공백이 두 개": {"Authorization: Bearer  " + token(nil), false}, "Bearer 만": {"Authorization: Bearer", false},
 	} {
 		res, body := send(t, addr, req("GET", "/forms", tc.header))
 		got := up.take()
