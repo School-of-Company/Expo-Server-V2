@@ -1,12 +1,18 @@
 import { Logger } from '@nestjs/common';
 import type { HttpAdapterHost } from '@nestjs/core';
-import { HttpDrain, SHUTDOWN_DEADLINE_MS } from './http-drain';
+import {
+  DRAIN_KEEP_ALIVE_MS,
+  HttpDrain,
+  SHUTDOWN_DEADLINE_MS,
+} from './http-drain';
 
 function setup() {
   const server = {
     close: jest.fn(),
     closeIdleConnections: jest.fn(),
     closeAllConnections: jest.fn(),
+    keepAliveTimeout: 5_000,
+    keepAliveTimeoutBuffer: 1_000,
   };
   const drain = new HttpDrain({
     httpAdapter: { getHttpServer: () => server },
@@ -32,13 +38,14 @@ describe('HttpDrain', () => {
     expect(server.closeAllConnections).not.toHaveBeenCalled();
   });
 
-  it('keeps closing connections that become idle during the drain', () => {
+  it('leaves closing of finished connections to the keep-alive timeout, which waits for the flush', () => {
     const { server, drain } = setup();
     drain.onModuleDestroy();
 
+    expect(server.keepAliveTimeout).toBe(DRAIN_KEEP_ALIVE_MS);
+    expect(server.keepAliveTimeoutBuffer).toBe(0);
     jest.advanceTimersByTime(1_000);
-
-    expect(server.closeIdleConnections.mock.calls.length).toBeGreaterThan(1);
+    expect(server.closeIdleConnections).not.toHaveBeenCalled();
   });
 
   it('closes what is still open at the deadline, not before', () => {
