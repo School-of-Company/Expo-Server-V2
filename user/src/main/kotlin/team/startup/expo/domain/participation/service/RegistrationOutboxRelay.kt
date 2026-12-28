@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component
 
 /**
  * 주기적으로 아웃박스를 비운다. `registration-events.relay.enabled=false`로 끌 수 있다(브로커 없이 도는 테스트용).
+ * 한 회차를 가득 채워 모두 발행했으면 남은 이벤트가 있다고 보고 다음 주기를 기다리지 않고 이어서 발행한다.
  * 발행 실패는 다음 주기에 다시 시도하므로 여기서는 기록만 하고 삼킨다.
  */
 @Component
@@ -19,9 +20,16 @@ class RegistrationOutboxRelay(
     @Scheduled(fixedDelayString = "\${registration-events.relay.interval-ms:2000}")
     fun relay() {
         try {
-            registrationOutboxPublisher.publishPending()
+            repeat(MAX_ROUNDS) {
+                if (registrationOutboxPublisher.publishPending() < RegistrationOutboxPublisher.BATCH_SIZE) return
+            }
         } catch (exception: Exception) {
             log.warn("등록 이벤트 릴레이 실패", exception)
         }
+    }
+
+    private companion object {
+        // 스케줄러 스레드가 하나라 적체가 길어도 다른 @Scheduled 작업이 밀리지 않게 한 주기의 회차를 제한한다
+        const val MAX_ROUNDS = 10
     }
 }

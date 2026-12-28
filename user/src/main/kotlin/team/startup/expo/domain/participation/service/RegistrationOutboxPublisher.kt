@@ -6,6 +6,7 @@ import org.apache.kafka.common.errors.RecordTooLargeException
 import org.slf4j.LoggerFactory
 import org.springframework.core.NestedExceptionUtils
 import org.springframework.kafka.core.KafkaTemplate
+import org.springframework.kafka.support.SendResult
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
 import team.startup.expo.domain.participation.entity.ParticipationType
@@ -21,19 +22,20 @@ import tools.jackson.core.type.TypeReference
 import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * 아직 발행하지 않은 아웃박스 이벤트를 Kafka로 보낸다. 오래된 것부터 한 건씩 보내고, 보낸 건은 바로 발행 완료로 표시한다.
+ * 아직 발행하지 않은 아웃박스 이벤트를 Kafka로 보낸다. 오래된 것부터 응답을 기다리지 않고 보낸 뒤 한꺼번에 결과를 기다린다.
  *
  * Kafka 응답을 기다리는 동안에는 행을 잠그지 않는다. 짧은 트랜잭션으로 이벤트를 골라 점유 기한([LEASE_SECONDS]초)을 남기고
  * 커밋한 뒤 트랜잭션 밖에서 보내고, 다시 짧은 트랜잭션으로 결과를 남기며 점유를 푼다. 그래서 박람회 삭제의 DELETE가 발행을
  * 기다리지 않는다. 기한 안에 끝나지 않을 전송은 시작하지 않아(남은 이벤트는 다음 회차에 보낸다) 기한이 지나 다른 릴레이가 같은
  * 이벤트를 가져가는 일을 막고, 결과를 남기기 전에 죽은 릴레이의 이벤트는 기한이 지나면 다시 가져가 같은 `eventId`로 보낸다.
  *
- * 순서는 참가자(`participationType`, `participantId`) 단위로 지킨다. 한 건이 실패하면 시도 횟수를 올리고 이번 회차에서
- * 그 참가자의 뒤 이벤트만 건너뛰며, 다른 참가자의 이벤트는 계속 보낸다. 레코드 거부가 아닌 실패가 연달아
- * [MAX_FAILURES_IN_ROW]건이면 브로커 장애로 보고 회차를 멈춘다(건마다 전송 시간 제한까지 기다리지 않도록).
+ * 순서는 참가자(`participationType`, `participantId`) 단위로 지킨다. 한 회차에는 참가자당 한 건만 보내고, 한 건이 실패하면
+ * 시도 횟수를 올리고 다른 참가자의 이벤트는 계속 보낸다. 레코드 거부가 아닌 실패가 연달아 [MAX_FAILURES_IN_ROW]건이면 브로커 장애로 보고
+ * 새 전송을 멈추며, 그 뒤의 실패는 시도로 세지 않는다.
  *
  * 지속 실패는 격리한다([RegistrationOutboxEvent.quarantinedAt]). payload를 읽을 수 없으면 바로, Kafka가 레코드 자체를
  * 거부하면([isRecordRejected]) 시도가 [MAX_ATTEMPTS]번에 이른 그 자리에서 격리하고 다음 이벤트로 넘어간다. 그 밖의 실패는
@@ -68,11 +70,14 @@ class RegistrationOutboxPublisher(
         if (events.isEmpty()) return 0
         val published = sendAll(events, claimedUntil.minusSeconds(MAX_SEND_SECONDS))
         transactionTemplate.executeWithoutResult {
-            events.forEach {
+            val (succeeded, rest) = events.partition { it.publishedAt != null }
+            if (succeeded.isNotEmpty()) {
+                registrationOutboxEventRepository.releasePublished(succeeded.map { it.id!! }, claimedUntil, LocalDateTime.now())
+            }
+            rest.forEach {
                 registrationOutboxEventRepository.release(
                     it.id!!,
                     claimedUntil,
-                    it.publishedAt,
                     it.attempts,
                     it.lastError,
                     it.quarantinedAt,
@@ -90,44 +95,71 @@ class RegistrationOutboxPublisher(
             registrationOutboxEventRepository.findPendingForUpdate(BATCH_SIZE, now).onEach { it.claimedUntil = claimedUntil }
         }!!
 
-    /** 점유한 이벤트를 트랜잭션 밖에서 보내고 결과를 [events]에 적는다. [sendDeadline]이 지나면 새 전송을 시작하지 않는다. */
+    /**
+     * 점유한 이벤트를 트랜잭션 밖에서 보내고 결과를 [events]에 적는다. 응답을 기다리지 않고 모두 보낸 뒤 한꺼번에 기다린다.
+     * [sendDeadline]이 지나면 새 전송을 시작하지 않는다.
+     */
     private fun sendAll(
         events: List<RegistrationOutboxEvent>,
         sendDeadline: LocalDateTime,
     ): Int {
-        var published = 0
-        var failuresInRow = 0
-        val blocked = mutableSetOf<Pair<ParticipationType, Long>>()
-        val failed = mutableListOf<RegistrationOutboxEvent>()
+        val round = Round()
+        val participants = mutableSetOf<Pair<ParticipationType, Long>>()
+        val sendings = mutableListOf<Sending>()
         for (event in events) {
             if (LocalDateTime.now().isAfter(sendDeadline)) break
-            val participant = event.participationType to event.participantId
-            if (participant in blocked) continue
-            try {
-                send(event)
-            } catch (exception: JacksonException) {
-                blocked += participant
-                recordFailure(event, exception)
-                quarantine(event)
-                continue
-            } catch (exception: Exception) {
-                blocked += participant
-                recordFailure(event, exception)
-                // 레코드 거부는 브로커 장애가 아니므로 연속 실패로 세지 않는다. 세면 거부 두 건이 맨 앞을 계속 막는다
-                if (isRecordRejected(exception)) {
-                    if (event.attempts >= MAX_ATTEMPTS) quarantine(event)
+            // 앞 이벤트의 결과를 아직 모르므로 같은 참가자의 뒤 이벤트는 다음 회차로 미룬다
+            if (!participants.add(event.participationType to event.participantId)) continue
+            val sending =
+                try {
+                    send(event)
+                } catch (exception: JacksonException) {
+                    recordFailure(event, exception)
+                    quarantine(event)
                     continue
                 }
-                failed += event
-                if (++failuresInRow >= MAX_FAILURES_IN_ROW) break
+            if (!sending.result.isDone) {
+                sendings += sending
                 continue
             }
-            failuresInRow = 0
-            event.publishedAt = LocalDateTime.now()
-            published += 1
+            // 메타데이터를 못 받는 장애는 send가 max.block.ms만큼 막혔다가 실패로 끝난다. 건마다 막히지 않게 바로 확인한다
+            settle(sending, round, System.nanoTime())
+            if (round.failuresInRow >= MAX_FAILURES_IN_ROW) break
         }
-        if (published > 0) failed.filter { it.attempts >= MAX_ATTEMPTS }.forEach(::quarantine)
-        return published
+        val waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(SEND_TIMEOUT_SECONDS)
+        sendings.forEach { settle(it, round, waitUntil) }
+        if (round.published > 0) round.failed.filter { it.attempts >= MAX_ATTEMPTS }.forEach(::quarantine)
+        return round.published
+    }
+
+    /** [waitUntil](`System.nanoTime()` 기준)까지 응답을 기다려 결과를 적는다. */
+    private fun settle(
+        sending: Sending,
+        round: Round,
+        waitUntil: Long,
+    ) {
+        val event = sending.event
+        try {
+            kafkaPublishMetrics.record(sending.topic) {
+                sending.result.get((waitUntil - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS)
+            }
+        } catch (exception: Exception) {
+            // 레코드 거부는 브로커 장애가 아니므로 연속 실패로 세지 않는다. 세면 거부 두 건이 맨 앞을 계속 막는다
+            if (isRecordRejected(exception)) {
+                recordFailure(event, exception)
+                if (event.attempts >= MAX_ATTEMPTS) quarantine(event)
+                return
+            }
+            // 이미 브로커 장애로 본 뒤의 실패는 그 이벤트 탓이 아니므로 시도로 세지 않고 다음 회차에 다시 보낸다
+            if (round.failuresInRow >= MAX_FAILURES_IN_ROW) return
+            recordFailure(event, exception)
+            round.failed += event
+            round.failuresInRow += 1
+            return
+        }
+        round.failuresInRow = 0
+        event.publishedAt = LocalDateTime.now()
+        round.published += 1
     }
 
     private fun recordFailure(
@@ -158,7 +190,7 @@ class RegistrationOutboxPublisher(
         )
     }
 
-    private fun send(event: RegistrationOutboxEvent) {
+    private fun send(event: RegistrationOutboxEvent): Sending =
         when (event.eventType) {
             RegistrationEventType.REGISTERED -> {
                 val participants =
@@ -173,36 +205,55 @@ class RegistrationOutboxPublisher(
                         representativeId = if (participants != null) event.participantId else null,
                         participants = participants,
                     )
-                publish(properties.registeredTopic, "${event.participationType}:${event.participantId}", message)
+                publish(event, properties.registeredTopic, "${event.participationType}:${event.participantId}", message)
             }
 
             RegistrationEventType.STANDARD_CREATED -> {
                 val message = StandardParticipantCreatedEvent(event.eventId, event.expoId, event.participantId)
-                publish(properties.standardCreatedTopic, "${event.expoId}:${event.participantId}", message)
+                publish(event, properties.standardCreatedTopic, "${event.expoId}:${event.participantId}", message)
             }
         }
-    }
 
     private fun publish(
+        event: RegistrationOutboxEvent,
         topic: String,
         key: String,
         message: Any,
-    ) {
+    ): Sending {
         val value = jsonMapper.writeValueAsString(message)
-        kafkaPublishMetrics.record(topic) { kafkaTemplate.send(topic, key, value).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+        val result: CompletableFuture<SendResult<String, String>> =
+            try {
+                kafkaTemplate.send(topic, key, value)
+            } catch (exception: Exception) {
+                CompletableFuture.failedFuture(exception)
+            }
+        return Sending(event, topic, result)
     }
 
-    private companion object {
+    private class Sending(
+        val event: RegistrationOutboxEvent,
+        val topic: String,
+        val result: CompletableFuture<SendResult<String, String>>,
+    )
+
+    /** 한 회차의 집계. */
+    private class Round {
+        var published = 0
+        var failuresInRow = 0
+        val failed = mutableListOf<RegistrationOutboxEvent>()
+    }
+
+    companion object {
         const val BATCH_SIZE = 50
-        const val SEND_TIMEOUT_SECONDS = 10L
+        private const val SEND_TIMEOUT_SECONDS = 10L
 
         // 한 건 전송이 걸릴 수 있는 최대 시간. 프로듀서가 메타데이터를 기다리는 max.block.ms(기본 60초)와 응답 대기를 더했다
-        const val MAX_SEND_SECONDS = 60L + SEND_TIMEOUT_SECONDS
+        private const val MAX_SEND_SECONDS = 60L + SEND_TIMEOUT_SECONDS
 
         // 한 회차는 (기한 - MAX_SEND_SECONDS) 동안만 새 전송을 시작하고 남은 이벤트는 다음 회차로 미룬다. 처리량이 모자라면 늘린다
-        const val LEASE_SECONDS = 120L
-        const val MAX_ATTEMPTS = 5
-        const val MAX_FAILURES_IN_ROW = 2
-        const val MAX_ERROR_LENGTH = 1000
+        private const val LEASE_SECONDS = 120L
+        private const val MAX_ATTEMPTS = 5
+        private const val MAX_FAILURES_IN_ROW = 2
+        private const val MAX_ERROR_LENGTH = 1000
     }
 }
