@@ -102,7 +102,7 @@ pub fn merge_services(s: &Series) -> Vec<ServiceRow> {
             ServiceRow {
                 requests,
                 errors,
-                err_ratio: (requests > 0.0).then(|| errors / requests),
+                err_ratio: (requests > 0.0).then_some(errors / requests),
                 p95: lat.get(&service).copied(),
                 instances: total.get(&service).copied(),
                 instances_up: up.get(&service).copied().unwrap_or(0.0),
@@ -125,7 +125,7 @@ pub fn totals_of(services: &[ServiceRow]) -> Totals {
     Totals {
         requests,
         errors,
-        err_ratio: (requests > 0.0).then(|| errors / requests),
+        err_ratio: (requests > 0.0).then_some(errors / requests),
     }
 }
 
