@@ -4,7 +4,7 @@ import {
   Inject,
   Logger,
   Next,
-  OnModuleDestroy,
+  OnApplicationShutdown,
   Req,
   Res,
 } from '@nestjs/common';
@@ -21,6 +21,7 @@ import { BFF_TOKEN_HEADER } from './client-ip';
 import { connectFailureReason } from './connect-failure';
 import { UPSTREAM_CONNECT_TIMEOUT_MS } from './upstream-timeout';
 import { isGatewayOwnedPath } from './gateway-owned-paths';
+import { HttpDrain } from './http-drain';
 import { RouteResolverService } from './route-resolver.service';
 import { LoadBalancerService } from './load-balancer.service';
 import { EurekaLookupError, NoHealthyInstanceError } from './proxy.errors';
@@ -55,7 +56,7 @@ function hasNoBody(req: Request): boolean {
 }
 
 @Controller()
-export class ProxyController implements OnModuleDestroy {
+export class ProxyController implements OnApplicationShutdown {
   private readonly logger = new Logger(ProxyController.name);
 
   // One long-lived proxy: http-proxy-middleware registers a `close` listener
@@ -113,6 +114,9 @@ export class ProxyController implements OnModuleDestroy {
         if (this.gatewayConfig.getCorsAllowedOrigins()) {
           stripUpstreamCorsHeaders(proxyRes.headers);
         }
+        // Otherwise the upstream's own `keep-alive` is passed on and the client
+        // sends its next request on a connection that is about to close.
+        if (this.drain.draining) proxyRes.headers.connection = 'close';
         const context = this.contexts.get(req);
         if (context) {
           const seconds =
@@ -184,12 +188,15 @@ export class ProxyController implements OnModuleDestroy {
     private readonly loadBalancer: LoadBalancerService,
     private readonly metrics: MetricsService,
     private readonly gatewayConfig: GatewayConfigService,
+    private readonly drain: HttpDrain,
     @Inject(UPSTREAM_CONNECT_TIMEOUT_MS)
     private readonly connectTimeoutMs: number,
     @Inject(UPSTREAM_TIMEOUT_MS) private readonly upstreamTimeoutMs: number,
   ) {}
 
-  onModuleDestroy(): void {
+  // Not onModuleDestroy: that runs before the HTTP server closes, and
+  // destroying the agent also kills the sockets of in-flight requests (502).
+  onApplicationShutdown(): void {
     // Idle keep-alive sockets are unref'd, but closing them lets the backend
     // see a clean FIN instead of a reset when the gateway exits.
     this.upstreamAgent.destroy();
