@@ -61,7 +61,8 @@ func Fetch(ctx context.Context, env Env) (*Config, error) {
 		req.SetBasicAuth("gateway", env.ConfigServerPassword)
 	}
 	// 기본 Transport 는 HTTP_PROXY 를 따른다. 내부 서버를 부르므로 쓰지 않는다.
-	res, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: checkRedirect}
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("Could not reach Config Server: %w", err)
 	}
@@ -74,4 +75,18 @@ func Fetch(ctx context.Context, env Env) (*Config, error) {
 		return nil, fmt.Errorf("Could not read Config Server response: %w", err)
 	}
 	return Parse(body)
+}
+
+// checkRedirect 는 Node 의 fetch 와 같다. 20번까지 따라가고, 한 번이라도 다른 origin 을 거치면 비밀번호를 뺀다.
+// net/http 의 기본 규칙은 포트와 scheme 을 보지 않고 하위 도메인에도 비밀번호를 보낸다.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > 20 {
+		return errors.New("stopped after 20 redirects")
+	}
+	for _, previous := range via {
+		if previous.URL.Scheme != req.URL.Scheme || previous.URL.Host != req.URL.Host {
+			req.Header.Del("Authorization")
+		}
+	}
+	return nil
 }

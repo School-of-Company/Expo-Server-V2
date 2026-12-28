@@ -135,3 +135,25 @@ func TestNewRejectsBadServiceURL(t *testing.T) {
 		}
 	}
 }
+
+// 기댓값은 Node 26 의 new URL() 이다. 숫자로 끝나는 줄임 IPv4(127.1)만 Go 가 해석하지 못해 더 엄격하다.
+func TestNewChecksHostLikeWHATWG(t *testing.T) {
+	for raw, want := range map[string]bool{
+		" http://h:1/eureka\n": true, "http://A.b/": true, "http://a_b/": true, "http://h:/": true, "http://h:65535/": true, "http://[::1]:8761/": true, "http://10.0.0.1:8761/": true, "http://한글/": true,
+		"http://<EUREKA_HOST>:8761/eureka": false, "http://h:65536/": false, "http://a^b/": false, "http://a|b/": false, "http://a%b/": false,
+		"http://256.1.1.1/": false, "http://a.09/": false, "http://a.0X1/": false, "http://[::1%25x]/": false, "http://:8761/": false,
+	} {
+		if _, err := New([]string{raw}, time.Second); (err == nil) != want {
+			t.Errorf("New(%q) err = %v, want ok=%v", raw, err, want)
+		}
+	}
+}
+
+func TestNewExplainsPasswordEncoding(t *testing.T) {
+	for _, raw := range []string{"http://u:secret^pw@h/eureka", "http://u:secret%zzpw@h/eureka", `http://u:secret"pw@h/eureka`} {
+		_, err := New([]string{raw}, time.Second)
+		if err == nil || !strings.Contains(err.Error(), "percent-encoded") || strings.Contains(err.Error(), "secret") {
+			t.Errorf("New(%q) err = %v", raw, err)
+		}
+	}
+}

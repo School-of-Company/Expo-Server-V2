@@ -407,18 +407,6 @@ func isExactOrigin(value string) bool {
 		}
 		return inner == canonical
 	}
-	if host == "" || strings.ContainsFunc(host, func(r rune) bool {
-		return r <= ' ' || r >= 0x7f || (r >= 'A' && r <= 'Z') || strings.ContainsRune(`#/:<>?@[\]^|%`, r)
-	}) {
-		return false
-	}
-	// 마지막 조각이 숫자면 IPv4 주소로 해석된다. 이때는 점 네 자리 표기만 원문과 같다.
-	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
-	last := labels[len(labels)-1]
-	hex, isHex := strings.CutPrefix(last, "0x")
-	if (last != "" && strings.Trim(last, "0123456789") == "") || (isHex && strings.Trim(hex, "0123456789abcdef") == "") {
-		_, err := netip.ParseAddr(host)
-		return err == nil
-	}
-	return true
+	return !strings.Contains(host, ":") && js.ValidURLHost(host) &&
+		!strings.ContainsFunc(host, func(r rune) bool { return r >= 0x80 || (r >= 'A' && r <= 'Z') })
 }

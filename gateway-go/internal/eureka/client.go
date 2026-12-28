@@ -2,6 +2,7 @@
 package eureka
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,9 +13,12 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"gateway-go/internal/js"
 )
 
 // InvalidPort 는 켜져 있지만 정수가 아닌 포트다. 업스트림 정책이 걸러 낸다.
@@ -53,10 +57,16 @@ func New(serviceURLs []string, requestTimeout time.Duration) (*Client, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	for _, raw := range serviceURLs {
+		raw = strings.TrimFunc(raw, func(r rune) bool { return r <= ' ' })
 		u, err := url.Parse(raw)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" ||
+		if err != nil {
+			return nil, errors.New("Invalid Eureka service URL: could not be parsed " +
+				"(special characters in the user name or password must be percent-encoded)")
+		}
+		_, portErr := strconv.ParseUint(cmp.Or(u.Port(), "0"), 10, 16)
+		if portErr != nil || (u.Scheme != "http" && u.Scheme != "https") || !js.ValidURLHost(u.Hostname()) || u.RawQuery != "" || u.Fragment != "" ||
 			strings.Contains(u.Path, "@") || joinedURLs.MatchString(raw) {
-			return nil, errors.New("Invalid Eureka service URL: must be one http(s) URL per entry without query or fragment")
+			return nil, errors.New("Invalid Eureka service URL: must be one http(s) URL per entry with a valid host and port, without query or fragment")
 		}
 		s := server{hasAuth: u.User != nil, username: u.User.Username()}
 		s.password, _ = u.User.Password()

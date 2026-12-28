@@ -2,8 +2,10 @@ package config
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,5 +117,62 @@ func TestFetchTimesOut(t *testing.T) {
 		}
 		cancel()
 		server.Close()
+	}
+}
+
+// Node 의 fetch 와 같다. 20번까지 따라가고, 다른 origin 으로 간 뒤에는 비밀번호를 보내지 않는다.
+func TestFetchRedirects(t *testing.T) {
+	var seen []string
+	serve := func(name string, redirect func(path string) string) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _, hasAuth := r.BasicAuth()
+			seen = append(seen, fmt.Sprintf("%s%s %v", name, r.URL.Path, hasAuth))
+			if to := redirect(r.URL.Path); to != "" {
+				http.Redirect(w, r, to, http.StatusFound)
+				return
+			}
+			_, _ = w.Write([]byte("{" + base + "}"))
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	var a, b *httptest.Server
+	const first = "/configs/gateway/dev"
+	start, hops := "", 0
+	a = serve("a", func(path string) string {
+		if path == first {
+			return start
+		}
+		if hops > 1 {
+			hops--
+			return "/again"
+		}
+		return ""
+	})
+	b = serve("b", func(path string) string {
+		if path == "/back" {
+			return a.URL + "/end"
+		}
+		return ""
+	})
+	fetch := func(to string, n int) error {
+		seen, start, hops = nil, to, n
+		_, err := Fetch(t.Context(), Env{ConfigServerURL: a.URL, Profile: "dev", ConfigServerPassword: "pw"})
+		return err
+	}
+	for to, want := range map[string][]string{
+		"/end":          {"a" + first + " true", "a/end true"},
+		b.URL + "/end":  {"a" + first + " true", "b/end false"}, // 호스트가 같고 포트만 달라도 다른 origin 이다
+		b.URL + "/back": {"a" + first + " true", "b/back false", "a/end false"},
+	} {
+		if err := fetch(to, 0); err != nil || !slices.Equal(seen, want) {
+			t.Errorf("%s: %v, %v, want %v", to, seen, err, want)
+		}
+	}
+	if err := fetch("/again", 20); err != nil || len(seen) != 21 {
+		t.Errorf("20번: %v, 요청 %d건", err, len(seen))
+	}
+	if err := fetch("/again", 21); err == nil || len(seen) != 21 {
+		t.Errorf("21번: %v, 요청 %d건", err, len(seen))
 	}
 }
