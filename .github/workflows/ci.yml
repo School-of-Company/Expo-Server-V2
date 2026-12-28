@@ -75,7 +75,7 @@ jobs:
               changed=$(git diff --name-only "$base" HEAD)
               grep -q '^\.github/workflows/' <<< "$changed" || workflows=false
               # CI 자체가 바뀌면 전부 돌린다
-              if grep -qE '^\.github/(ci-services\.json|workflows/(ci|_[a-z-]+-ci)\.yml)$' <<< "$changed"; then
+              if grep -qE '^\.github/(ci-services\.json|scripts/check-image\.sh|workflows/(ci|_[a-z-]+-ci)\.yml)$' <<< "$changed"; then
                 selected=$all
               else
                 # 문서만 바뀐 폴더는 고르지 않는다
@@ -163,6 +163,8 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # 서비스 이미지를 한꺼번에 빌드하면 Maven Central이 429(Too Many Requests)로 막는다. 동시에 4개까지만 빌드한다
+      max-parallel: 4
       matrix:
         context: ${{ fromJSON(needs.changes.outputs.docker) }}
     steps:
@@ -175,6 +177,12 @@ jobs:
         run: |
           DOCKER_BUILDKIT=1 docker build --platform linux/amd64 --build-arg GIT_SHA="$GITHUB_SHA" \
             -t "ci/${CONTEXT//\//-}:${GITHUB_SHA::12}" "$CONTEXT"
+      # 빌드는 되지만 실행하면 깨지는 문제(root 실행, 진입 파일 누락, 쓸 수 없는 저장 폴더)를 잡는다
+      - name: docker run check
+        env:
+          CONTEXT: ${{ matrix.context }}
+        # 실행 권한이 빠져도 돌도록 bash로 부른다(Windows에서 커밋하면 실행 권한이 남지 않는다)
+        run: bash .github/scripts/check-image.sh "ci/${CONTEXT//\//-}:${GITHUB_SHA::12}"
 
   ci-ok:
     needs: [changes, kotlin, node, form, monitoring, workflows, docker]
