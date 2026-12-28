@@ -246,3 +246,37 @@ func TestPickStopsWhenClientLeaves(t *testing.T) {
 		f.wantCalls(t, 1)
 	})
 }
+
+type blockedWriter struct{ entered, release chan struct{} }
+
+func (w blockedWriter) Write(p []byte) (int, error) {
+	w.entered <- struct{}{}
+	<-w.release
+	return len(p), nil
+}
+
+// 로그 출력이 막혀도 로그를 남기지 않는 요청은 계속 처리한다.
+func TestBlockedLogDoesNotBlockOtherRequests(t *testing.T) {
+	w := blockedWriter{make(chan struct{}, 10), make(chan struct{})}
+	lb := NewBalancer(func(_ context.Context, app string) ([]eureka.Instance, error) {
+		if app == "bad" {
+			return []eureka.Instance{{IPAddr: "169.254.169.254", Port: 1, Status: "UP"}}, nil
+		}
+		return []eureka.Instance{a}, nil
+	}, config.Upstream{AllowedPorts: config.PortRange{Min: 1, Max: 65535}}, slog.New(slog.NewTextHandler(w, nil)))
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer close(w.release)
+	wg.Go(func() { _, _ = lb.Pick(t.Context(), "bad") })
+	<-w.entered
+	done := make(chan struct{})
+	go func() {
+		_, _ = lb.Pick(context.Background(), "good")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("막힌 로그가 다른 앱의 요청을 멈췄다")
+	}
+}

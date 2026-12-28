@@ -46,6 +46,7 @@ type Balancer struct {
 	mu       sync.Mutex
 	apps     map[string]*appState // 앱 이름은 라우팅 표에서만 오므로 크기가 정해져 있다
 	rejected map[string]bool      // 이미 로그를 남긴 거부 주소
+	warnings []string             // 잠금을 푼 뒤 남길 로그. 막힌 출력이 다른 요청을 멈추지 않게 한다
 }
 
 type appState struct {
@@ -71,7 +72,18 @@ func NewBalancer(lookup LookupFunc, policy config.Upstream, log *slog.Logger) *B
 // 기다리는 동안 ctx 가 끝나면 ctx 의 오류를 돌려준다.
 func (b *Balancer) Pick(ctx context.Context, app string) (string, error) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	target, err := b.pick(ctx, app)
+	warnings := b.warnings
+	b.warnings = nil
+	b.mu.Unlock()
+	for _, warning := range warnings {
+		b.log.Warn(warning)
+	}
+	return target, err
+}
+
+// pick 은 b.mu 를 잡고 부른다.
+func (b *Balancer) pick(ctx context.Context, app string) (string, error) {
 	state := b.apps[app]
 	if state == nil {
 		state = &appState{}
@@ -185,7 +197,7 @@ func (b *Balancer) logStale(app string, state *appState) {
 	if state.running == nil && state.err != nil {
 		reason = state.err.Error()
 	}
-	b.log.Warn(fmt.Sprintf("Eureka lookup for %s failed (%s), using the last known instances for up to %v", app, reason, maxStale))
+	b.warnings = append(b.warnings, fmt.Sprintf("Eureka lookup for %s failed (%s), using the last known instances for up to %v", app, reason, maxStale))
 }
 
 // logRejected 는 주소마다 한 번만 남긴다.
@@ -198,5 +210,5 @@ func (b *Balancer) logRejected(app string, instance eureka.Instance) {
 		clear(b.rejected)
 	}
 	b.rejected[address] = true
-	b.log.Warn("Skipping instance outside the upstream policy: " + address)
+	b.warnings = append(b.warnings, "Skipping instance outside the upstream policy: "+address)
 }
