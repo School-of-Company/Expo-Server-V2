@@ -197,7 +197,8 @@ export class SurveyAnswerService {
 
   /**
    * 세션으로 응답자의 전화번호를 확인하면서 대상 설문을 함께 찾는다. 설문 결과는 세션 확인이 끝난 뒤에만 보므로,
-   * 인증되지 않은 요청은 설문이 없거나 조회가 실패해도 다른 결과 없이 401만 받는다(#147).
+   * 인증되지 않은 요청은 설문이 없거나 조회가 실패해도 다른 결과 없이 401만 받는다(#147). 세션 확인이 실패하면 설문 조회가
+   * 끝나기를 기다리지 않는다.
    * 문항이 필요 없는 경로는 `withQuestions`를 false로 넘겨 문항 jsonb를 읽지 않는다.
    */
   private async resolveRespondent(
@@ -210,22 +211,16 @@ export class SurveyAnswerService {
       throw new ParticipantSessionException();
     }
 
-    const [session, lookup] = await Promise.allSettled([
-      this.userClient.resolveParticipantSession({ expoId, sessionId }),
-      withQuestions
-        ? this.surveyStore.findByExpoAndType(expoId, participationType)
-        : this.surveyStore.findHeaderByExpoAndType(expoId, participationType),
-    ]);
-    if (session.status === 'rejected') {
-      throw session.reason as Error;
-    }
+    const lookup = withQuestions
+      ? this.surveyStore.findByExpoAndType(expoId, participationType)
+      : this.surveyStore.findHeaderByExpoAndType(expoId, participationType);
+    // 세션 확인이 먼저 실패하면 아래 await에 닿지 않는다. 그 뒤의 조회 실패가 unhandledRejection이 되지 않게 미리 받아 둔다.
+    lookup.catch(() => undefined);
 
-    if (lookup.status === 'rejected') {
-      throw lookup.reason as Error;
-    }
-
-    const phoneNumber = normalizePhoneNumber(session.value);
-    const survey = lookup.value;
+    const phoneNumber = normalizePhoneNumber(
+      await this.userClient.resolveParticipantSession({ expoId, sessionId }),
+    );
+    const survey = await lookup;
     if (!survey) {
       throw new SurveyNotFoundException();
     }

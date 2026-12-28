@@ -142,6 +142,34 @@ describe('SurveyAnswerService', () => {
     expect(userClient.findParticipant).not.toHaveBeenCalled();
   });
 
+  it('세션 확인이 실패하면 설문 조회가 끝나기 전에 401을 전파하고, 늦게 온 조회 실패는 버린다', async () => {
+    let failLookup!: (error: Error) => void;
+    surveyStore.findByExpoAndType.mockImplementation(
+      async () =>
+        new Promise<never>((_resolve, reject) => {
+          failLookup = reject;
+        }),
+    );
+    userClient.resolveParticipantSession.mockRejectedValue(
+      new ParticipantSessionException(),
+    );
+
+    await expect(
+      service.submit(
+        survey.expoId,
+        ParticipationType.TRAINEE,
+        sessionId,
+        submitDto,
+      ),
+    ).rejects.toThrow(ParticipantSessionException);
+
+    // 받아 두지 않은 실패는 unhandledRejection이 되고, Vitest가 테스트 실행을 실패로 끝낸다.
+    failLookup(new Error('db down'));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  });
+
   it('세션 확인을 기다리지 않고 설문을 함께 조회한다', async () => {
     surveyStore.findByExpoAndType.mockResolvedValue(survey);
     userClient.findParticipant.mockResolvedValue(participant);
