@@ -99,7 +99,7 @@ export class SurveyAnswerService {
    *
    * 응답자는 본문의 전화번호가 아니라 세션의 검증된 전화번호로 정한다(#147). 본문 번호를 믿으면
    * 토큰 없이 남의 번호로 대신 제출하거나, 404/400 차이로 번호의 등록 여부를 알아낼 수 있다.
-   * 세션 확인을 가장 먼저 해서 인증되지 않은 요청은 다른 결과 없이 401만 받는다. `sessionId`는
+   * 세션 확인 결과를 가장 먼저 봐서 인증되지 않은 요청은 다른 결과 없이 401만 받는다. `sessionId`는
    * `PARTICIPANT_SESSION` 쿠키 값이고, 없으면 undefined다.
    *
    * 대상 설문은 (박람회, 참여자군) 조합으로 식별한다 — standard/trainee 제출 라우트가
@@ -196,8 +196,9 @@ export class SurveyAnswerService {
   }
 
   /**
-   * 세션으로 응답자의 전화번호를 확인하고 대상 설문을 찾는다. 세션 확인을 가장 먼저 해서, 인증되지 않은 요청은 다른
-   * 결과 없이 401만 받는다(#147). 문항이 필요 없는 경로는 `withQuestions`를 false로 넘겨 문항 jsonb를 읽지 않는다.
+   * 세션으로 응답자의 전화번호를 확인하면서 대상 설문을 함께 찾는다. 설문 결과는 세션 확인이 끝난 뒤에만 보므로,
+   * 인증되지 않은 요청은 설문이 없거나 조회가 실패해도 다른 결과 없이 401만 받는다(#147).
+   * 문항이 필요 없는 경로는 `withQuestions`를 false로 넘겨 문항 jsonb를 읽지 않는다.
    */
   private async resolveRespondent(
     expoId: string,
@@ -209,16 +210,22 @@ export class SurveyAnswerService {
       throw new ParticipantSessionException();
     }
 
-    const phoneNumber = normalizePhoneNumber(
-      await this.userClient.resolveParticipantSession({ expoId, sessionId }),
-    );
+    const [session, lookup] = await Promise.allSettled([
+      this.userClient.resolveParticipantSession({ expoId, sessionId }),
+      withQuestions
+        ? this.surveyStore.findByExpoAndType(expoId, participationType)
+        : this.surveyStore.findHeaderByExpoAndType(expoId, participationType),
+    ]);
+    if (session.status === 'rejected') {
+      throw session.reason as Error;
+    }
 
-    const survey = withQuestions
-      ? await this.surveyStore.findByExpoAndType(expoId, participationType)
-      : await this.surveyStore.findHeaderByExpoAndType(
-          expoId,
-          participationType,
-        );
+    if (lookup.status === 'rejected') {
+      throw lookup.reason as Error;
+    }
+
+    const phoneNumber = normalizePhoneNumber(session.value);
+    const survey = lookup.value;
     if (!survey) {
       throw new SurveyNotFoundException();
     }
