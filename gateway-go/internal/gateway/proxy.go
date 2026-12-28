@@ -2,12 +2,14 @@ package gateway
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gateway-go/internal/request"
@@ -58,8 +60,7 @@ func forward(balancer *upstream.Balancer, proxy http.Handler, log *slog.Logger) 
 		// ReverseProxy 가 요청을 복사하기 전에 지운다. Upgrade 가 남으면 연결을 터널로 바꾸고, Expect 는 서버가 이미 처리했다.
 		r.Header.Del("Upgrade")
 		r.Header.Del("Expect")
-		// 키가 있으면 net/http 가 Content-Type 을 추측하지 않는다. 서비스가 보낸 값은 그대로 더해진다.
-		w.Header()["Content-Type"] = nil
+		r.Body = &clientBody{ReadCloser: r.Body}
 		proxy.ServeHTTP(w, r)
 	})
 }
@@ -71,12 +72,31 @@ func newProxy(log *slog.Logger) *httputil.ReverseProxy {
 		FlushInterval: -1, // 받은 조각을 바로 보낸다
 		ErrorLog:      slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if body, ok := r.Body.(*clientBody); ok && body.failed.Load() {
+				badRequest(w)
+				return
+			}
 			abortIfClientLeft(r)
 			view := request.From(r)
 			log.Error("Upstream request failed", "app", view.App, "target", view.Target, "error", err.Error())
 			respond.JSON(w, http.StatusBadGateway, respond.Error{Message: "Bad Gateway"})
 		},
 	}
+}
+
+// clientBody 는 요청 본문을 읽다 난 오류를 기억한다. Transport 는 이 오류와 서비스의 오류를 구별해 주지 않는다.
+type clientBody struct {
+	io.ReadCloser
+	failed atomic.Bool
+}
+
+func (b *clientBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	// 서비스 쪽이 먼저 실패하면 Transport 가 본문을 닫는다. 그 뒤의 읽기 오류는 클라이언트 잘못이 아니다.
+	if err != nil && err != io.EOF && !errors.Is(err, http.ErrBodyReadAfterClose) {
+		b.failed.Store(true)
+	}
+	return n, err
 }
 
 func newTransport() *http.Transport {

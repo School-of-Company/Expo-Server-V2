@@ -103,6 +103,11 @@ func (s *stub) instance() eureka.Instance {
 // start 는 실제와 같은 서버 설정으로 게이트웨이를 띄운다. 모든 앱이 instances 를 쓴다.
 func start(t *testing.T, publicPaths string, lookup upstream.LookupFunc) string {
 	t.Helper()
+	return startWithLog(t, publicPaths, lookup, slog.New(slog.DiscardHandler))
+}
+
+func startWithLog(t *testing.T, publicPaths string, lookup upstream.LookupFunc, log *slog.Logger) string {
+	t.Helper()
 	der, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	body, _ := json.Marshal(map[string]any{
 		"jwt":         map[string]string{"publicKey": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))},
@@ -117,7 +122,6 @@ func start(t *testing.T, publicPaths string, lookup upstream.LookupFunc) string 
 	if publicPaths == `["/"]` {
 		cfg.Prefixes["/"] = "root"
 	}
-	log := slog.New(slog.DiscardHandler)
 	handler, err := New(cfg, lookup, log)
 	if err != nil {
 		t.Fatal(err)
@@ -644,4 +648,132 @@ func TestUpstreamConnectionCap(t *testing.T) {
 	}
 	close(release)
 	wg.Wait() // 줄을 선 요청도 결국 처리된다
+}
+
+// ---- 요청 본문을 다 받기 전에 답하는 경우. 아래 요청은 Connection: close 를 보내지 않는다 ----
+
+func dial(t *testing.T, addr string) (net.Conn, *bufio.Reader) {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	return conn, bufio.NewReader(conn)
+}
+
+func TestRejectionDoesNotWaitForBody(t *testing.T) {
+	addr := start(t, `["/health"]`, instances())
+	conn, reader := dial(t, addr)
+	_, _ = io.WriteString(conn, "POST /forms HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\n12345")
+	if res, err := http.ReadResponse(reader, nil); err != nil || res.StatusCode != 401 {
+		t.Fatalf("본문을 기다리느라 401 을 보내지 않는다: %v, %v", res, err)
+	}
+
+	// 본문이 끝까지 온 요청은 거부한 뒤에도 연결을 다시 쓴다.
+	conn, reader = dial(t, addr)
+	_, _ = io.WriteString(conn, "POST /forms HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhiGET /health HTTP/1.1\r\nHost: a\r\n\r\n")
+	for _, want := range []int{401, 200} {
+		res, err := http.ReadResponse(reader, nil)
+		if err != nil || res.StatusCode != want {
+			t.Fatalf("%v, %v, want %d", res, err, want)
+		}
+		_, _ = io.Copy(io.Discard, res.Body)
+	}
+}
+
+func TestUpstreamAnswersBeforeReadingBody(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).EnableFullDuplex()
+		_, _ = io.WriteString(w, "abc")
+		_ = http.NewResponseController(w).Flush()
+		n, _ := io.Copy(io.Discard, r.Body)
+		_, _ = io.WriteString(w, strconv.FormatInt(n, 10))
+	}))
+	defer up.Close()
+	conn, reader := dial(t, start(t, `["/forms"]`, instances((&stub{Server: up}).instance())))
+	half := strings.Repeat("x", 50000)
+	_, _ = io.WriteString(conn, "POST /forms HTTP/1.1\r\nHost: a\r\nContent-Length: 100000\r\n\r\n"+half)
+	res, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		t.Fatalf("서비스가 먼저 보낸 응답이 오지 않는다: %v", err)
+	}
+	_, _ = io.WriteString(conn, half)
+	if body, err := io.ReadAll(res.Body); err != nil || string(body) != "abc100000" {
+		t.Errorf("%q, %v", body, err)
+	}
+}
+
+// 클라이언트가 502 를 만들 수 있으면 502 경보를 믿을 수 없다.
+func TestBrokenRequestBodyIsNotAnUpstreamFailure(t *testing.T) {
+	var log syncBuffer
+	up := newStub(t, nil)
+	addr := startWithLog(t, `["/forms"]`, instances(up.instance()), slog.New(slog.NewTextHandler(&log, nil)))
+	conn, reader := dial(t, addr)
+	_, _ = io.WriteString(conn, "POST /forms HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\nzz\r\n")
+	res, err := http.ReadResponse(reader, nil)
+	if err != nil || res.StatusCode != 400 || !res.Close {
+		t.Errorf("깨진 chunk: %v, %v, want 400 과 연결 종료", res, err)
+	}
+	conn, reader = dial(t, addr)
+	_, _ = io.WriteString(conn, "POST /forms HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\n123")
+	_ = conn.(*net.TCPConn).CloseWrite()
+	if res, err := http.ReadResponse(reader, nil); err != nil || res.StatusCode != 400 {
+		t.Errorf("모자란 본문: %v, %v, want 400", res, err)
+	}
+	if strings.Contains(log.String(), "ERROR") {
+		t.Errorf("클라이언트 잘못을 서비스 장애로 남겼다: %s", log.String())
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// Content-Length 와 Transfer-Encoding 을 함께 보내면 앞의 프록시와 요청의 끝을 다르게 볼 수 있다. 뒤에 이어진 바이트를 새 요청으로 읽지 않는다.
+func TestConnectionClosesAfterTransferEncoding(t *testing.T) {
+	early := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusEarlyHints) }
+	for name, handle := range map[string]http.HandlerFunc{"보통": nil, "103 뒤": early} {
+		up := newStub(t, handle)
+		conn, reader := dial(t, start(t, `["/forms"]`, instances(up.instance())))
+		_, _ = io.WriteString(conn, "POST /forms/1 HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nGET /forms/2 HTTP/1.1\r\nHost: a\r\n\r\n")
+		res, err := http.ReadResponse(reader, nil)
+		if err != nil || res.StatusCode != 200 || !res.Close {
+			t.Fatalf("%s: %v, %v", name, res, err)
+		}
+		if rest, err := io.ReadAll(reader); err != nil || len(rest) != 0 {
+			t.Errorf("%s: 연결이 닫히지 않았다: %q, %v", name, rest, err)
+		}
+		if got := up.take(); len(got) != 1 {
+			t.Errorf("%s: 전달 %d건, want 1건", name, len(got))
+		}
+	}
+}
+
+func TestInterimResponseIsDropped(t *testing.T) {
+	up := newStub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", "</a>")
+		w.WriteHeader(http.StatusEarlyHints)
+		w.Header().Del("Link")
+		w.Header()["Content-Type"] = nil
+		_, _ = io.WriteString(w, "<html>")
+	})
+	res, body := send(t, start(t, `["/forms"]`, instances(up.instance())), req("GET", "/forms"))
+	if res == nil || res.StatusCode != 200 || body != "<html>" || res.Header.Values("Content-Type") != nil || res.Header.Get("Link") != "" {
+		t.Errorf("%v %q", res, body)
+	}
 }
