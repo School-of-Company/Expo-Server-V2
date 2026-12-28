@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -17,7 +18,7 @@ import (
 const configTimeout = 10 * time.Second
 
 func main() {
-	log := newLogger()
+	log := setupLogger(os.Stdout)
 	if err := run(log); err != nil {
 		log.Error("Gateway stopped", "error", err.Error())
 		os.Exit(1)
@@ -52,9 +53,9 @@ func run(log *slog.Logger) error {
 	return gateway.NewServer(handler, log).Serve(listener)
 }
 
-// newLogger 는 한 줄에 JSON 객체 하나를 쓴다. 필드 이름은 다른 서비스와 같다.
-func newLogger() *slog.Logger {
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+// setupLogger 는 한 줄에 JSON 객체 하나를 쓴다. 필드 이름은 다른 서비스와 같다.
+func setupLogger(out io.Writer) *slog.Logger {
+	log := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{
 		ReplaceAttr: func(groups []string, attr slog.Attr) slog.Attr {
 			switch {
 			case len(groups) > 0:
@@ -66,4 +67,6 @@ func newLogger() *slog.Logger {
 			return attr
 		},
 	})).With("service", "expo-gateway")
+	slog.SetDefault(log) // 표준 log 패키지도 이 형식으로 쓴다. net/http 의 Transport 가 표준 log 를 쓴다
+	return log
 }
