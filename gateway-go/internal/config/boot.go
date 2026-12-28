@@ -1,0 +1,75 @@
+package config
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// Env 는 Config 서버를 부르는 데 필요한 환경 변수다.
+type Env struct{ ConfigServerURL, Profile, ConfigServerPassword string }
+
+// ReadEnv 는 lookup(보통 os.LookupEnv)으로 필수 값을 읽는다. 없으면 시작하지 않도록 오류를 돌려준다.
+func ReadEnv(lookup func(string) (string, bool)) (Env, error) {
+	configServerURL, _ := lookup("CONFIG_SERVER_URL")
+	if configServerURL == "" {
+		return Env{}, errors.New("Missing required env var: CONFIG_SERVER_URL")
+	}
+	profile, ok := lookup("PROFILE")
+	if !ok {
+		profile, _ = lookup("NODE_ENV")
+	}
+	if profile == "" {
+		return Env{}, errors.New("Missing required env var: PROFILE (or NODE_ENV)")
+	}
+	password, _ := lookup("CONFIG_SERVER_PASSWORD")
+	return Env{configServerURL, profile, password}, nil
+}
+
+// ListenPort 는 PORT 환경 변수, 설정의 port, 3000 순서로 고른다. 범위를 벗어난 값은 net.Listen 이 거부한다.
+func ListenPort(env string, configured float64) string {
+	if port, err := strconv.Atoi(strings.TrimSpace(env)); err == nil && port != 0 {
+		return strconv.Itoa(port)
+	}
+	if configured != 0 {
+		return strconv.FormatFloat(configured, 'f', -1, 64)
+	}
+	return "3000"
+}
+
+// Fetch 는 GET /configs/gateway/:profile 을 한 번 부른다. 재시도하지 않으며, 제한 시간은 ctx 로 정한다.
+// 응답 본문에는 공개키와 비밀이 있으므로 어떤 오류에도 싣지 않는다.
+func Fetch(ctx context.Context, env Env) (*Config, error) {
+	base, err := url.Parse(env.ConfigServerURL)
+	// URL 에 적힌 비밀번호는 오류와 로그로 샌다. Node 의 fetch 처럼 거부한다.
+	if err != nil || base.User != nil {
+		return nil, errors.New("CONFIG_SERVER_URL is not a valid URL without credentials")
+	}
+	target := strings.TrimRight(env.ConfigServerURL, "/") + "/configs/gateway/" + url.PathEscape(env.Profile)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, errors.New("CONFIG_SERVER_URL is not a valid URL")
+	}
+	if env.ConfigServerPassword != "" {
+		req.SetBasicAuth("gateway", env.ConfigServerPassword)
+	}
+	// 기본 Transport 는 HTTP_PROXY 를 따른다. 내부 서버를 부르므로 쓰지 않는다.
+	res, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("Could not reach Config Server: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("Config Server responded %d for %s", res.StatusCode, target)
+	}
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return nil, fmt.Errorf("Could not read Config Server response: %w", err)
+	}
+	return Parse(body)
+}
