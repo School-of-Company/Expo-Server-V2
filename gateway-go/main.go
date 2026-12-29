@@ -3,10 +3,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"gateway-go/internal/config"
@@ -19,7 +22,11 @@ const configTimeout = 10 * time.Second
 
 func main() {
 	log := setupLogger(os.Stdout)
-	if err := run(log); err != nil {
+	err := run(log)
+	if signalled, ok := errors.AsType[terminated](err); ok {
+		die(signalled.signal)
+	}
+	if err != nil {
 		log.Error("Gateway stopped", "error", err.Error())
 		os.Exit(1)
 	}
@@ -48,9 +55,53 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	hostName, ipAddr, err := config.ReadInstanceEnv(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	self := eureka.Self{HostName: hostName, IPAddr: ipAddr, Port: listener.Addr().(*net.TCPAddr).Port}
+	registration := registry.Registration(self, cfg.Eureka.Heartbeat, cfg.Eureka.Lease, log.With("module", "Eureka"))
+
+	// 첫 신호만 읽는다. 그 뒤의 신호는 채널에 쌓이기만 하므로 종료를 앞당기지 않는다.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+	stopping, stop := context.WithCancelCause(context.Background())
+	go func() { stop(terminated{(<-signals).(syscall.Signal)}) }()
+
+	// 등록하지 못하면 시작하지 않는다. 그동안 온 연결은 커널이 잡아 두었다가 Serve 가 받는다.
+	if err := registration.Start(stopping); err != nil {
+		if stopping.Err() != nil {
+			return context.Cause(stopping)
+		}
+		return err
+	}
+	deregistered := make(chan struct{})
+	go func() {
+		<-stopping.Done()
+		registration.Stop() // 요청을 마무리하는 동안 함께 진행한다. 느려도 요청을 처리할 시간이 줄지 않는다
+		close(deregistered)
+	}()
 	log.Info("Gateway listening", "address", listener.Addr().String())
-	// Eureka 등록과 정상 종료(#137)는 여기에 더한다.
-	return gateway.NewServer(handler, log).Serve(listener)
+	err = gateway.Serve(gateway.NewServer(handler, log), listener, stopping.Done(), log)
+	stop(err) // 신호 없이 서버가 멈췄을 때도 등록을 지운다
+	<-deregistered
+	return context.Cause(stopping)
+}
+
+// terminated 는 신호를 받아 정상적으로 끝났다는 뜻이다.
+type terminated struct{ signal syscall.Signal }
+
+func (t terminated) Error() string { return "terminated by " + t.signal.String() }
+
+// die 는 받은 신호로 프로세스를 끝낸다. 종료 코드가 NestJS 와 같다(SIGTERM 이면 143). 컨테이너의 PID 1 은 자신에게 보낸 신호로
+// 죽지 않으므로 0 으로 끝낸다.
+func die(sig syscall.Signal) {
+	if os.Getpid() != 1 {
+		signal.Reset(sig)
+		_ = syscall.Kill(os.Getpid(), sig)
+		time.Sleep(time.Second) // 신호가 전달될 시간
+	}
+	os.Exit(0)
 }
 
 // setupLogger 는 한 줄에 JSON 객체 하나를 쓴다. 필드 이름은 다른 서비스와 같다.

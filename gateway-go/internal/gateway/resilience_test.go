@@ -95,6 +95,8 @@ type fixture struct {
 	server   *http.Server
 	balancer *upstream.Balancer
 	log      *syncBuffer
+	stop     chan struct{} // 닫으면 종료 신호를 받은 것과 같다
+	stopped  chan struct{} // Serve 가 끝나면 닫힌다
 }
 
 // newFixture 는 실제 서버 설정과 프록시를 메모리 네트워크에 띄운다. 인스턴스는 10.0.0.1:1, 10.0.0.2:2 순서다.
@@ -113,9 +115,9 @@ func newFixture(t *testing.T, hosts ...host) *fixture {
 	proxy := newProxy()
 	transport := proxy.Transport.(*http.Transport)
 	transport.DialContext = trackDial(func(ctx context.Context, _, addr string) (net.Conn, error) { return byAddr[addr](ctx) })
-	f := &fixture{t: t, listener: newPipeListener(), balancer: balancer, log: log}
-	f.server = NewServer(enter(map[string]string{"/": app}, forward(balancer, proxy, logger)), logger)
-	go func() { _ = f.server.Serve(f.listener) }()
+	f := &fixture{t: t, listener: newPipeListener(), balancer: balancer, log: log, stop: make(chan struct{}), stopped: make(chan struct{})}
+	f.server = NewServer(enter(map[string]string{"/": app}, ready(forward(balancer, proxy, logger))), logger)
+	go func() { _ = Serve(f.server, f.listener, f.stop, logger); close(f.stopped) }()
 	t.Cleanup(func() { f.server.Close(); transport.CloseIdleConnections(); time.Sleep(settle) })
 	return f
 }

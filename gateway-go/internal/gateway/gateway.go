@@ -17,7 +17,7 @@ import (
 
 // New 는 요청 처리 파이프라인을 만든다. 각 단계는 다음 단계를 받아 감싸는 함수이고, 아래에서 위로 읽으면 실행 순서다.
 //
-//	enter → (#138 추적, 로그, 메트릭) → (#136 CORS → 요청 제한) → (#139 문서) → auth.Require → health → forward
+//	enter → (#138 추적, 로그, 메트릭) → ready → (#136 CORS → 요청 제한) → (#139 문서) → auth.Require → health → forward
 func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger) (http.Handler, error) {
 	verifier, err := auth.NewVerifier(cfg.JWTPublicKey)
 	if err != nil {
@@ -28,6 +28,7 @@ func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger) (http
 	handler := forward(balancer, newProxy(), log.With("module", "Proxy"))
 	handler = health(handler)
 	handler = auth.Require(verifier, cfg.PublicPaths, handler)
+	handler = ready(handler)
 	return enter(cfg.Prefixes, handler), nil
 }
 
@@ -57,7 +58,7 @@ func enter(prefixes map[string]string, next http.Handler) http.Handler {
 		if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
 			panic(err) // Unwrap 이 없는 ResponseWriter 로 감싼 코드 오류다
 		}
-		w = &response{ResponseWriter: w, close: len(r.TransferEncoding) > 0}
+		w = &response{ResponseWriter: w, request: r, close: len(r.TransferEncoding) > 0}
 		if r.RequestURI == "*" {
 			cannot(w, r.Method, "*")
 			return
@@ -80,6 +81,7 @@ func enter(prefixes map[string]string, next http.Handler) http.Handler {
 // 그때까지 쌓인 헤더를 모두 지운다.
 type response struct {
 	http.ResponseWriter
+	request *http.Request
 	// close 는 Transfer-Encoding 이 있는 요청에서 참이다. Content-Length 와 함께 오면 앞의 프록시와 요청의 끝을 다르게 볼 수 있는데,
 	// net/http 가 Content-Length 를 지워 구별할 수 없으므로 모두 답한 뒤 연결을 닫는다.
 	close bool
@@ -96,7 +98,7 @@ func (w *response) WriteHeader(status int) {
 	if _, ok := header["Content-Type"]; !ok {
 		header["Content-Type"] = nil // 키가 있으면 net/http 가 본문을 보고 추측하지 않는다
 	}
-	if w.close {
+	if w.close || draining(w.request) {
 		header.Set("Connection", "close")
 	}
 	w.ResponseWriter.WriteHeader(status)
@@ -117,6 +119,21 @@ func resolve(prefixes map[string]string, path string) string {
 		}
 	}
 	return app
+}
+
+// ready 는 `GET /ready` 에 직접 답한다. 새 요청을 받아도 되는지만 알린다. 토큰은 필요 없고 publicPaths 도 보지 않는다.
+// Eureka 상태는 넣지 않는다. Eureka 가 잠깐 멈추면 모든 게이트웨이가 함께 빠지게 된다.
+func ready(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case request.From(r).Path != "/ready" || (r.Method != http.MethodGet && r.Method != http.MethodHead):
+			next.ServeHTTP(w, r)
+		case draining(r):
+			respond.JSON(w, http.StatusServiceUnavailable, respond.Error{Message: "Service Unavailable"})
+		default:
+			respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		}
+	})
 }
 
 // health 는 `GET /health` 에 직접 답한다. 이 비교만 Express 라우팅처럼 대소문자를 구별하지 않는다.
