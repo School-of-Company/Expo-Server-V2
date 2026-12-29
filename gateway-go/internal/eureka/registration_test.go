@@ -213,6 +213,31 @@ func TestStopCancelsCallInFlight(t *testing.T) {
 	})
 }
 
+// 갱신이 끝나기 전에 해제하면, 갱신의 404 뒤에 하는 재등록이 해제보다 늦게 도착해 종료한 게이트웨이가 등록에 남는다.
+func TestStopDeregistersAfterHeartbeatEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var r *Registration
+		_, r, _ = setup(t, func(call string) int {
+			switch {
+			case strings.HasPrefix(call, "PUT"):
+				return 0
+			case strings.HasPrefix(call, "DELETE"):
+				select {
+				case <-r.done:
+				default:
+					t.Error("갱신이 끝나기 전에 해제했다")
+				}
+			}
+			return 200
+		})
+		if err := r.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(31 * time.Second)
+		r.Stop()
+	})
+}
+
 func TestSignalDuringInitialRegistration(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		server, r, _ := setup(t, func(call string) int {
