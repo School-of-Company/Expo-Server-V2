@@ -35,6 +35,14 @@ const jitterMs = Number(env('JITTER_MS', '10'));
 class EchoController {
   @All('/{*splat}')
   async echo(@Req() req: Request, @Res() res: Response): Promise<void> {
+    if (req.path.endsWith('/events')) {
+      // Same headers as the real SSE endpoints; one event per second.
+      res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' });
+      const timer = setInterval(() => res.write('data: tick\n\n'), 1000);
+      res.on('close', () => clearInterval(timer));
+      res.write('data: tick\n\n');
+      return;
+    }
     await new Promise((resolve) =>
       setTimeout(resolve, latencyMs + Math.random() * jitterMs),
     );

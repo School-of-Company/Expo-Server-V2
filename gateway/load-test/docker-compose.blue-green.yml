@@ -1,0 +1,40 @@
+# Added to deploy/docker-compose.yml by blue-green-bench.mjs (#132): the stubs
+# and k6 join the same network. Paths are relative to deploy/.
+x-stub: &stub
+  image: bench-gw-app:local
+  pull_policy: never
+  # The backend exits when Eureka is not up yet
+  restart: on-failure
+  networks: [gateway]
+
+services:
+  eureka:
+    <<: *stub
+    command: ["node", "load-test/stub-eureka.mjs"]
+    environment: { CACHE_MS: "0" }
+
+  config:
+    <<: *stub
+    command: ["node", "load-test/stub-config-server.mjs"]
+    environment:
+      EUREKA_URL: http://eureka:8761/eureka
+      PUBLIC_KEY_FILE: /keys/public.pem
+    volumes:
+      - ../load-test/.tmp/keys:/keys:ro
+
+  backend:
+    <<: *stub
+    command: ["node", "load-test/.tmp/stub-backend/main.js"]
+    environment:
+      EUREKA_URL: http://eureka:8761/eureka
+      APP_NAME: svc-a
+      HOST_NAME: backend
+
+  k6:
+    image: grafana/k6:1.4.2
+    profiles: [run]
+    entrypoint: ["k6"]
+    networks: [gateway]
+    volumes:
+      - ../load-test/k6:/scripts:ro
+      - ../load-test/results:/results
