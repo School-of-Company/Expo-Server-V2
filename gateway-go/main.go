@@ -64,7 +64,7 @@ func run(log *slog.Logger) error {
 
 	// 첫 신호만 읽는다. 그 뒤의 신호는 채널에 쌓이기만 하므로 종료를 앞당기지 않는다.
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	stopping, stop := context.WithCancelCause(context.Background())
 	go func() { stop(terminated{(<-signals).(syscall.Signal)}) }()
 
