@@ -594,27 +594,32 @@ func TestClientDisconnectCancelsUpstream(t *testing.T) {
 }
 
 func TestClientLeavingDuringLookupSendsNothing(t *testing.T) {
-	up := newStub(t, nil)
-	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	addr := start(t, `["/forms"]`, func(context.Context, string) ([]eureka.Instance, error) {
-		close(started)
-		<-release
-		defer close(done)
-		return []eureka.Instance{up.instance()}, nil
-	})
-	conn, err := net.Dial("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.WriteString(conn, req("GET", "/forms/left"))
-	wait(t, started)
-	conn.Close()
-	time.Sleep(200 * time.Millisecond) // 서버가 연결 종료를 알아챌 시간
-	close(release)
-	<-done
-	send(t, addr, req("GET", "/forms/next"))
-	if got := up.take(); len(got) != 1 || got[0].target != "GET /forms/next" {
-		t.Errorf("떠난 클라이언트의 요청이 전달됐다: %+v", got)
+	for name, raw := range map[string]string{
+		"GET":  req("GET", "/forms/left"),
+		"POST": req("POST", "/forms/left", "Content-Length: 2") + "{}",
+	} {
+		up := newStub(t, nil)
+		started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		addr := start(t, `["/forms"]`, func(context.Context, string) ([]eureka.Instance, error) {
+			close(started)
+			<-release
+			defer close(done)
+			return []eureka.Instance{up.instance()}, nil
+		})
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(conn, raw)
+		wait(t, started)
+		conn.Close()
+		time.Sleep(200 * time.Millisecond) // 서버가 연결 종료를 알아챌 시간
+		close(release)
+		wait(t, done)
+		send(t, addr, req("GET", "/forms/next"))
+		if got := up.take(); len(got) != 1 || got[0].target != "GET /forms/next" {
+			t.Errorf("%s: 떠난 클라이언트의 요청이 전달됐다: %+v", name, got)
+		}
 	}
 }
 

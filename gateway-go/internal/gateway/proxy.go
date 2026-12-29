@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"log/slog"
@@ -23,6 +24,9 @@ const (
 	// upstreamIdleTimeout 은 서비스의 keep-alive 시간(Node 5초)보다 짧아야 한다. 길면 서비스가 막 닫은 연결로 요청을 보낸다.
 	upstreamIdleTimeout    = 4 * time.Second
 	upstreamConnectTimeout = 2 * time.Second
+
+	// maxBufferedBody 이하의 본문은 인스턴스를 고르기 전에 읽어 둔다. 더 크거나 길이를 모르는 본문은 바로 흘려보낸다.
+	maxBufferedBody = 64 << 10
 )
 
 var (
@@ -43,6 +47,16 @@ func forward(balancer *upstream.Balancer, proxy http.Handler, log *slog.Logger) 
 		if view.App == "" || request.Blocked(view.Path) {
 			respond.JSON(w, http.StatusNotFound, respond.Error{Message: "Not Found"})
 			return
+		}
+		if r.ContentLength > 0 && r.ContentLength <= maxBufferedBody {
+			// net/http 는 본문을 끝까지 읽은 뒤에야 클라이언트가 떠난 것을 알아챈다. 읽어 두지 않으면 인스턴스를 고르는 동안
+			// 떠난 클라이언트의 요청이 전달되고, 사용자가 다시 시도하면 같은 일이 두 번 처리된다.
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				badRequest(w)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
 		}
 		target, err := balancer.Pick(r.Context(), view.App)
 		if err != nil {
