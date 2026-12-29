@@ -169,7 +169,7 @@ func TestParseEurekaTimeout(t *testing.T) {
 	if cfg, err := parse("null"); err != nil || cfg.Eureka.RequestTimeout.Milliseconds() != 5000 {
 		t.Errorf("null 은 기본값이다: %+v, %v", cfg, err)
 	}
-	for _, bad := range []string{"0", "-1", "1.5", `"5000"`} {
+	for _, bad := range []string{"0", "-1", "1.5", `"5000"`, "2147483648", "9300000000000"} {
 		if _, err := parse(bad); err == nil {
 			t.Errorf("requestTimeoutMs %s 는 거부해야 한다", bad)
 		}

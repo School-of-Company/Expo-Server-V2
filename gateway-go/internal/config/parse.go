@@ -20,6 +20,8 @@ import (
 
 const (
 	maxSafeInteger = 1<<53 - 1
+	// maxTimeoutMs 는 Node 타이머의 상한이다. 훨씬 큰 값은 time.Duration 이 넘쳐 제한 시간이 사라진다.
+	maxTimeoutMs = math.MaxInt32
 
 	docsMaxServices       = 30
 	docsMaxText           = 100
@@ -84,8 +86,8 @@ func parseEureka(root object, cfg *Config) error {
 	cfg.Eureka.RequestTimeout = 5 * time.Second
 	if timeout := eureka["requestTimeoutMs"]; timeout != nil {
 		ms, ok := integer(timeout)
-		if !ok || ms <= 0 {
-			return invalid("eureka.requestTimeoutMs must be a positive integer")
+		if !ok || ms <= 0 || ms > maxTimeoutMs {
+			return invalid(fmt.Sprintf("eureka.requestTimeoutMs must be a positive integer of at most %d", maxTimeoutMs))
 		}
 		cfg.Eureka.RequestTimeout = time.Duration(ms) * time.Millisecond
 	}
