@@ -70,6 +70,14 @@ func newExchange(w http.ResponseWriter, r *http.Request) *exchange {
 			}
 		},
 	})
+	context.AfterFunc(ctx, func() {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.responding && !x.done {
+			// 받지 않는 클라이언트에 쓰느라 멈춰 있으면 취소를 알아채지 못한다.
+			_ = x.client.SetWriteDeadline(time.Now())
+		}
+	})
 	return x
 }
 
@@ -122,18 +130,15 @@ func (x *exchange) checkIdle() {
 		return
 	}
 	x.cancel(errUpstreamTimeout)
-	if x.responding {
-		// 받지 않는 클라이언트에 쓰느라 멈춰 있으면 취소를 알아채지 못한다.
-		_ = x.client.SetWriteDeadline(time.Now())
-	}
 }
 
 // startResponse 는 응답 헤더를 받은 뒤, 클라이언트에 쓰기 전에 부른다.
 func (x *exchange) startResponse(res *http.Response) error {
 	x.mu.Lock()
-	x.responding = true
+	x.responding = x.ctx.Err() == nil
+	responding := x.responding
 	x.mu.Unlock()
-	if x.ctx.Err() != nil {
+	if !responding {
 		return context.Cause(x.ctx) // 아직 504 로 답할 수 있다
 	}
 	if x.body.unfinished() {
@@ -236,31 +241,33 @@ func (b *clientBody) start(x *exchange) {
 	}
 	b.started = true
 	go func() {
-		defer close(b.ended)
 		// 서비스가 본문을 읽지 않아 파이프에서 멈춘 동안에는 http.Server 의 ReadTimeout 이 걸리지 않는다.
 		limit := time.AfterFunc(requestTimeout, func() { x.cancel(errRequestTimeout) })
-		defer limit.Stop()
-		buf := make([]byte, 32<<10)
-		for {
-			n, err := b.src.Read(buf)
-			if n > 0 {
-				if _, err := b.writer.Write(buf[:n]); err != nil {
-					return // 서비스가 더 받지 않는다
-				}
-			}
-			if err == io.EOF {
-				b.eof = true
-				x.watchIdle()
-				b.writer.Close()
-				return
-			}
-			if err != nil {
-				b.err = err
-				b.writer.CloseWithError(err)
-				return
+		b.eof, b.err = b.copy()
+		limit.Stop()
+		x.watchIdle()  // 서비스가 본문을 더 받지 않아 끝났어도 잰다. 이제 기다릴 것은 서비스뿐이다
+		close(b.ended) // 실패를 알리기 전에 닫는다. clientFault 가 이유를 볼 수 있어야 한다
+		b.writer.CloseWithError(b.err)
+	}()
+}
+
+// copy 는 본문을 파이프로 옮긴다. 서비스가 더 받지 않아서 멈추면 eof 는 거짓이고 err 는 nil 이다.
+func (b *clientBody) copy() (eof bool, err error) {
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := b.src.Read(buf)
+		if n > 0 {
+			if _, err := b.writer.Write(buf[:n]); err != nil {
+				return false, nil
 			}
 		}
-	}()
+		if err == io.EOF {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
 }
 
 // unfinished 는 읽기 시작한 본문이 남았는지 알린다.
@@ -296,10 +303,18 @@ func (b *upstreamBody) Read(p []byte) (int, error) {
 type upstreamConn struct {
 	net.Conn
 	owner atomic.Pointer[exchange]
+
+	mu    sync.Mutex
+	ended bool // 읽기가 실패했다. 서비스가 연결을 닫았다
 }
 
 func (c *upstreamConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
+	if err != nil {
+		c.mu.Lock()
+		c.ended = true
+		c.mu.Unlock()
+	}
 	if x := c.owner.Load(); x != nil {
 		x.received(n, err)
 	}
@@ -308,9 +323,16 @@ func (c *upstreamConn) Read(p []byte) (int, error) {
 
 func (c *upstreamConn) Write(p []byte) (int, error) {
 	x := c.owner.Load()
+	c.mu.Lock()
+	if c.ended {
+		// Transport 는 닫힌 연결의 요청을 새 연결로 다시 보낸다. 여기서 한 바이트라도 쓰면 두 번 전달될 수 있다.
+		c.mu.Unlock()
+		return 0, errUpstreamClosed
+	}
 	if x != nil {
 		x.sending()
 	}
+	c.mu.Unlock()
 	n, err := c.Conn.Write(p)
 	if x != nil && n > 0 {
 		x.active()

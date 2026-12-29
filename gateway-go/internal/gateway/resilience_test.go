@@ -615,3 +615,108 @@ func TestConnectFailureReason(t *testing.T) {
 		}
 	}
 }
+
+// 업로드를 끝내지 않고 응답도 읽지 않는 클라이언트가 자리를 계속 차지하면, 연결 512개로 서비스 하나를 막을 수 있다.
+func TestClientThatNeitherSendsNorReadsIsClosed(t *testing.T) {
+	flood := func(w io.Writer) {
+		for {
+			if _, err := w.Write(make([]byte, 64<<10)); err != nil {
+				return
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		host   func(t *testing.T) host
+		upload bool // 클라이언트가 본문을 계속 보낸다
+		limit  time.Duration
+	}{
+		"업로드가 멈춤": {func(t *testing.T) host {
+			return service(t, func(w http.ResponseWriter, _ *http.Request) {
+				_ = http.NewResponseController(w).EnableFullDuplex()
+				begin(w)
+				flood(w)
+			})
+		}, false, requestTimeout},
+		"서비스가 답하다가 연결을 끊음": {func(*testing.T) host {
+			return func(context.Context) (net.Conn, error) {
+				client, server := net.Pipe()
+				go func() {
+					_, _ = http.ReadRequest(bufio.NewReader(server))
+					_, _ = io.WriteString(server, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nx")
+					time.AfterFunc(time.Second, func() { server.Close() })
+					flood(server)
+				}()
+				return client, nil
+			}
+		}, true, upstreamTimeout + time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, tc.host(t))
+				conn, reader := f.dial()
+				_, _ = io.WriteString(conn, bigHead+"x")
+				if tc.upload {
+					go func() { _, _ = io.WriteString(conn, strings.Repeat("x", big-1)) }()
+				}
+				if _, err := http.ReadResponse(reader, nil); err != nil {
+					t.Fatal(err)
+				}
+				_, _ = reader.ReadByte()
+				time.Sleep(tc.limit + time.Second)
+				f.wantFree()
+			})
+		})
+	}
+}
+
+// 응답을 다 받았으면 서비스의 일은 끝났다. 느린 클라이언트가 서비스의 자리를 차지하지 않는다.
+func TestSlowReaderDoesNotHoldFinishedUpstream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, service(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "2")
+			begin(w)
+			_, _ = io.WriteString(w, "y")
+		}))
+		conn, reader := f.dial()
+		_, _ = io.WriteString(conn, get)
+		if _, err := http.ReadResponse(reader, nil); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = reader.ReadByte()
+		time.Sleep(time.Second)
+		f.wantFree()
+	})
+}
+
+func TestRetryIntoFullInstanceIs503(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, refused, service(t, ok))
+		for range 2 * upstream.MaxInFlight {
+			if _, err := f.balancer.Pick(t.Context(), app); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range upstream.MaxInFlight {
+			f.balancer.Release("10.0.0.1:1")
+		}
+		f.want("남은 인스턴스가 가득 참", 503, unavailable)(f.ask(get))
+	})
+}
+
+type halfClosed struct {
+	net.Conn
+	wrote int
+}
+
+func (c *halfClosed) Read([]byte) (int, error)    { return 0, io.EOF }
+func (c *halfClosed) Write(p []byte) (int, error) { c.wrote += len(p); return len(p), nil }
+
+// 서비스가 보내는 쪽만 닫은 연결에 쓰면 요청이 전달되는데, Transport 는 끊긴 연결로 보고 다시 보낸다.
+func TestNothingIsWrittenAfterUpstreamClosed(t *testing.T) {
+	raw := &halfClosed{}
+	conn := &upstreamConn{Conn: raw}
+	_, _ = conn.Read(nil)
+	if n, err := conn.Write([]byte("GET")); n != 0 || err == nil || raw.wrote != 0 {
+		t.Errorf("Write = %d, %v, 전달 %d바이트", n, err, raw.wrote)
+	}
+}
