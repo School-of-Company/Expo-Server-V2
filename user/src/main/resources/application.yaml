@@ -32,6 +32,12 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+  task:
+    scheduling:
+      pool:
+        # @Scheduled 작업마다 스레드를 하나씩 둔다(RegistrationOutboxRelay, BadgePrintSweeper). 기본값 1이면 아웃박스 적체나 Kafka
+        # 장애로 릴레이가 오래 걸리는 동안 명찰 출력 점유가 만료되지 않는다. 작업을 더하면 이 값도 올린다
+        size: 2
 # 요청마다 접근 로그 한 줄(module=HttpAccess). 끄려면 LOGGING_HTTP_ACCESS_ENABLED=false
 logging:
   http-access:

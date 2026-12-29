@@ -24,6 +24,7 @@ import team.startup.expo.global.kafka.RegistrationEventProperties
 import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDateTime
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 class RegistrationOutboxPublisherTests :
     BehaviorSpec({
@@ -62,9 +63,14 @@ class RegistrationOutboxPublisherTests :
 
         fun rejected(): CompletableFuture<SendResult<String, String>> = CompletableFuture.failedFuture(RecordTooLargeException("too large"))
 
+        // send가 돌아온 뒤에야 끝나는 응답
+        fun late(response: CompletableFuture<SendResult<String, String>>): CompletableFuture<SendResult<String, String>> =
+            CompletableFuture.runAsync({}, CompletableFuture.delayedExecutor(20, TimeUnit.MILLISECONDS)).thenCompose { response }
+
         fun reset() {
             clearMocks(repository, kafkaTemplate)
-            every { repository.release(any(), any(), any(), any(), any(), any()) } returns 1
+            every { repository.release(any(), any(), any(), any(), any()) } returns 1
+            every { repository.releasePublished(any(), any(), any()) } returns 1
         }
 
         given("서로 다른 참가자의 이벤트 세 건이 있을 때") {
@@ -93,9 +99,8 @@ class RegistrationOutboxPublisherTests :
                 }
                 then("점유한 기한으로 세 건의 결과를 모두 남긴다") {
                     val claimedUntil = slot<LocalDateTime>()
-                    verify { repository.release(1L, capture(claimedUntil), first.publishedAt, 0, null, null) }
-                    verify { repository.release(2L, claimedUntil.captured, null, 1, second.lastError, null) }
-                    verify { repository.release(3L, claimedUntil.captured, third.publishedAt, 0, null, null) }
+                    verify(exactly = 1) { repository.releasePublished(listOf(1L, 3L), capture(claimedUntil), any()) }
+                    verify(exactly = 1) { repository.release(2L, claimedUntil.captured, 1, second.lastError, null) }
                     first.claimedUntil shouldBe claimedUntil.captured
                 }
             }
@@ -124,7 +129,87 @@ class RegistrationOutboxPublisherTests :
             }
         }
 
+        given("브로커 응답이 늦게 오는 이벤트들이 있을 때") {
+            `when`("마지막 이벤트를 보낸 뒤에야 앞 이벤트들의 응답이 오면") {
+                reset()
+                val events = (1L..4L).map { event("e$it", it).apply { attempts = 4 } }
+                val responses = events.map { CompletableFuture<SendResult<String, String>>() }
+                every { repository.findPendingForUpdate(any(), any()) } returns events
+                events.forEachIndexed { index, event ->
+                    every { kafkaTemplate.send(any<String>(), "$EXPO:${event.participantId}", any()) } answers {
+                        if (index == events.lastIndex) {
+                            responses.dropLast(1).forEach { it.completeExceptionally(IllegalStateException("broker down")) }
+                            responses.last().complete(mockk())
+                        }
+                        responses[index]
+                    }
+                }
+
+                val published = publisher.publishPending()
+
+                then("앞 응답을 기다리지 않고 모두 보내며 성공한 건은 발행 완료로 남긴다") {
+                    published shouldBe 1
+                    verify(exactly = 4) { kafkaTemplate.send(any<String>(), any<String>(), any()) }
+                    (events[3].publishedAt != null) shouldBe true
+                }
+                then("연달아 두 건이 실패한 뒤의 실패는 시도로 세지 않고 격리하지 않는다") {
+                    events.map { it.attempts } shouldBe listOf(5, 5, 4, 4)
+                    events[2].quarantinedAt shouldBe null
+                }
+            }
+        }
+
+        given("보낸 순서대로 실패, 성공, 실패, 실패로 끝나는 이벤트 네 건이 있을 때") {
+            `when`("바로 끝난 응답과 늦게 끝난 응답을 가능한 모든 조합으로 섞으면") {
+                val responses = listOf(failure(), sent, failure(), failure())
+                val judgements =
+                    (0 until 16).map { lateBits ->
+                        reset()
+                        val events = (1L..4L).map { event("e$it", it) }
+                        every { repository.findPendingForUpdate(any(), any()) } returns events
+                        responses.forEachIndexed { index, response ->
+                            val isLate = (lateBits shr index) % 2 == 1
+                            every { kafkaTemplate.send(any<String>(), "$EXPO:${index + 1}", any()) } answers {
+                                if (isLate) late(response) else response
+                            }
+                        }
+
+                        publisher.publishPending()
+
+                        events.map { Triple(it.publishedAt != null, it.attempts, it.lastError) }
+                    }
+
+                then("응답 속도와 상관없이 네 건의 판정이 같다") {
+                    val failed = Triple(false, 1, "java.lang.IllegalStateException: broker down")
+                    judgements.distinct() shouldBe listOf(listOf(failed, Triple(true, 0, null), failed, failed))
+                }
+            }
+        }
+
         given("한 참가자의 이벤트 두 건과 다른 참가자의 이벤트가 있을 때") {
+            `when`("앞 이벤트의 응답이 아직 오지 않았으면") {
+                reset()
+                val first = event("e1", 1L, RegistrationEventType.REGISTERED)
+                val sameParticipant = event("e2", 1L)
+                val other = event("e3", 2L)
+                val response = CompletableFuture<SendResult<String, String>>()
+                every { repository.findPendingForUpdate(any(), any()) } returns listOf(first, sameParticipant, other)
+                every { kafkaTemplate.send(REGISTERED_TOPIC, "STANDARD:1", any()) } returns response
+                every { kafkaTemplate.send(STANDARD_CREATED_TOPIC, "$EXPO:2", any()) } answers {
+                    response.complete(mockk())
+                    sent
+                }
+
+                val published = publisher.publishPending()
+
+                then("같은 참가자의 뒤 이벤트는 다음 회차로 미룬다") {
+                    published shouldBe 2
+                    sameParticipant.publishedAt shouldBe null
+                    sameParticipant.attempts shouldBe 0
+                    verify(exactly = 0) { kafkaTemplate.send(any<String>(), "$EXPO:1", any()) }
+                }
+            }
+
             `when`("앞선 참가자의 첫 이벤트가 실패하면") {
                 reset()
                 val first = event("e1", 1L, RegistrationEventType.REGISTERED)
@@ -256,7 +341,8 @@ class RegistrationOutboxPublisherTests :
                 then("0건이고 Kafka를 부르지 않는다") {
                     publisher.publishPending() shouldBe 0
                     verify(exactly = 0) { kafkaTemplate.send(any<String>(), any<String>(), any()) }
-                    verify(exactly = 0) { repository.release(any(), any(), any(), any(), any(), any()) }
+                    verify(exactly = 0) { repository.release(any(), any(), any(), any(), any()) }
+                    verify(exactly = 0) { repository.releasePublished(any(), any(), any()) }
                 }
             }
         }
