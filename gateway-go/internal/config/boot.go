@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -34,7 +35,7 @@ func ReadEnv(lookup func(string) (string, bool)) (Env, error) {
 // ListenPort 는 PORT 환경 변수, 설정의 port, 3000 순서로 고른다. 범위를 벗어난 값은 net.Listen 이 거부한다.
 func ListenPort(env string, configured float64) string {
 	port, err := strconv.ParseFloat(strings.TrimSpace(env), 64)
-	if port != 0 && (err == nil || errors.Is(err, strconv.ErrRange)) {
+	if port != 0 && !math.IsNaN(port) && (err == nil || errors.Is(err, strconv.ErrRange)) {
 		configured = port // 숫자지만 포트가 아닌 값도 그대로 넘긴다. 조용히 다른 포트로 시작하지 않는다.
 	}
 	if configured != 0 {
