@@ -643,6 +643,7 @@ func TestClientThatNeitherSendsNorReadsIsClosed(t *testing.T) {
 				go func() {
 					_, _ = http.ReadRequest(bufio.NewReader(server))
 					_, _ = io.WriteString(server, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nx")
+					time.Sleep(time.Millisecond) // begin 과 같은 이유로 쉰다
 					time.AfterFunc(time.Second, func() { server.Close() })
 					flood(server)
 				}()
