@@ -435,6 +435,13 @@ func TestHealth(t *testing.T) {
 	res, body := send(t, addr, req("GET", "/HEALTH", bearer(nil)))
 	wantResponse(t, "토큰이 있는 /HEALTH", res, body, 200, `{"status":"ok"}`)
 
+	// 하위 경로와 다른 메서드는 소문자 /health 만 게이트웨이가 답한다.
+	for _, request := range []string{"GET /HEALTH/x", "POST /Health"} {
+		method, target, _ := strings.Cut(request, " ")
+		res, body = send(t, addr, req(method, target, bearer(nil)))
+		wantResponse(t, request, res, body, 404, notFound)
+	}
+
 	// publicPaths 에 없으면 /health 도 토큰이 필요하다.
 	res, body = send(t, start(t, `[]`, instances()), req("GET", "/health"))
 	wantResponse(t, "공개가 아닌 /health", res, body, 401, unauthorized)

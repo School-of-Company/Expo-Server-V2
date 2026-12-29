@@ -118,19 +118,19 @@ func resolve(prefixes map[string]string, path string) string {
 	return app
 }
 
-// health 는 `/health` 에 직접 답한다. 그 아래 경로는 서비스로 보내지 않는다.
-// 경로 비교는 Express 라우팅처럼 대소문자를 구별하지 않는다.
+// health 는 `GET /health` 에 직접 답한다. 이 비교만 Express 라우팅처럼 대소문자를 구별하지 않는다.
+// `/health` 의 다른 메서드와 하위 경로는 서비스로 보내지 않는다. NestJS 처럼 소문자 경로만 해당한다.
 func health(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		view := request.From(r)
-		path := strings.ToLower(view.Path)
+		isHealth := strings.EqualFold(strings.TrimSuffix(view.Path, "/"), "/health")
 		switch {
-		case !request.HasPrefix(path, "/health"):
-			next.ServeHTTP(w, r)
-		case (path == "/health" || path == "/health/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		case isHealth && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 			respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
-		default:
+		case request.HasPrefix(view.Path, "/health"):
 			cannot(w, r.Method, view.Path+view.Query)
+		default:
+			next.ServeHTTP(w, r)
 		}
 	})
 }
