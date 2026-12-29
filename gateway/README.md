@@ -30,5 +30,5 @@ npm run test:e2e  # e2e 테스트
 
 ## 참고
 
-- Nginx와 게이트웨이 2대를 쓰는 무중단 배포는 [`deploy/`](deploy)에 있습니다. 운영 서버에는 아직 적용하지 않았습니다.
+- 무중단 배포는 [`deploy/`](deploy)에 있습니다.
 - 부하 테스트는 [`load-test/`](load-test)에 있습니다.
