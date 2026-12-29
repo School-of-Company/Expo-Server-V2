@@ -9,8 +9,9 @@ import { Counter, Trend } from 'k6/metrics';
 const RATE = Number(__ENV.RATE || 200);
 const DURATION_S = Number(__ENV.DURATION_S || 80);
 const OUT = __ENV.OUT || 'summary';
-// Every Nth request is a POST (0: GET only). blue-green-bench.mjs uses 5.
-const POST_EVERY = Number(__ENV.POST_EVERY || 0);
+// Every Nth request is a write, each method in turn (0: GET only). blue-green-bench.mjs uses 5.
+const WRITE_EVERY = Number(__ENV.WRITE_EVERY || 0);
+const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 const measured = new Trend('measured_duration', true);
 const STATUSES = [0, 200, 499, 502, 503, 504];
@@ -37,8 +38,10 @@ export default function () {
   const seq = exec.scenario.iterationInTest;
   const url = `${__ENV.TARGET_URL}/svc-a/item/${seq % 1000}`;
   const params = { headers: { Authorization: `Bearer ${__ENV.TOKEN}` } };
-  const post = POST_EVERY > 0 && seq % POST_EVERY === 0;
-  const res = post ? http.post(url, '{}', params) : http.get(url, params);
+  const write = WRITE_EVERY > 0 && seq % WRITE_EVERY === 0;
+  const res = write
+    ? http.request(WRITES[(seq / WRITE_EVERY) % WRITES.length], url, '{}', params)
+    : http.get(url, params);
   measured.add(res.timings.duration, { st: String(res.status) });
   (byStatus[res.status] || otherStatus).add(1);
 }

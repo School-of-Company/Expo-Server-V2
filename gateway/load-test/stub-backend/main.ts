@@ -31,6 +31,8 @@ const hostName = env('HOST_NAME');
 const latencyMs = Number(env('LATENCY_MS', '20'));
 const jitterMs = Number(env('JITTER_MS', '10'));
 
+let silentRequests = 0;
+
 @Controller()
 class EchoController {
   @All('/{*splat}')
@@ -41,6 +43,14 @@ class EchoController {
       const timer = setInterval(() => res.write('data: tick\n\n'), 1000);
       res.on('close', () => clearInterval(timer));
       res.write('data: tick\n\n');
+      return;
+    }
+    if (req.path.endsWith('/silent')) {
+      silentRequests++; // never answered
+      return;
+    }
+    if (req.path.endsWith('/silent-seen')) {
+      res.json({ silentRequests, gateway: req.socket.remoteAddress });
       return;
     }
     await new Promise((resolve) =>
