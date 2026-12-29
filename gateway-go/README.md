@@ -52,7 +52,7 @@ go test -race ./...
 | #136 요청 제한, CORS, 클라이언트 IP | `gateway.New`에서 `enter`와 `auth.Require` 사이. 프록시 응답에 붙일 헤더는 `response.WriteHeader`에서 씁니다. 미리 넣으면 서비스가 1xx를 보낼 때 지워집니다. 설정은 `Config.RateLimit`, `AllowedOrigins`, `TrustedProxies`, `BFFToken`에 이미 있습니다 |
 | #137 등록, 재시도, 격리, 제한 시간, 정상 종료 | 등록은 `eureka.Client`, 종료는 `main.go`의 `run`, 나머지는 `upstream.Balancer`와 `proxy.go`의 `forward`, `newTransport` |
 | #138 로그, 메트릭, 추적 | `gateway.New`에서 `enter` 바로 안쪽. 앱과 인스턴스는 `request.View`의 `App`, `Target`에 있습니다 |
-| #139 API 문서 | `gateway.New`에서 `health`와 `forward` 사이. 설정은 `Config.Docs`에 있습니다 |
+| #139 API 문서 | `gateway.New`에서 #136의 요청 제한과 `auth.Require` 사이. 문서 요청은 `Authorization: Basic`을 쓰므로 `auth.Require` 뒤에 두면 401이 됩니다. 자격 증명이 맞으면 `Authorization`을 지우고 JWT 검사를 건너뜁니다. 설정은 `Config.Docs`에 있습니다 |
 
 ## 코드 규칙
 
