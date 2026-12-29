@@ -61,21 +61,22 @@ switch_to() { # switch_to <color>
 }
 
 first_deploy() {
+  # images.env는 2대가 모두 정상일 때만 만든다. 그 전에 실패하거나 멈추면 다음 deploy가 첫 배포를 처음부터 다시 한다
+  local IMAGES="$IMAGES.first"
   write_images "$1" "$1"
   write_upstream blue green
-  dc up -d
-  if ! wait_healthy blue 1 || ! wait_healthy green 1; then
+  if ! { dc up -d && wait_healthy blue 1 && wait_healthy green 1; }; then
     dc logs --tail 20 blue green >&2 || true
-    dc down
-    rm -f "$IMAGES" "$UPSTREAM"
-    fail "첫 배포 실패. 컨테이너를 정리했습니다"
+    dc down || true
+    fail "첫 배포 실패. 원인을 고친 뒤 다시 배포하세요"
   fi
+  mv "$IMAGES" "$STATE_DIR/images.env"
   log "첫 배포 완료. 요청을 받는 게이트웨이: blue ($1)"
 }
 
 deploy() {
   local image=$1 current idle previous
-  [ -f "$UPSTREAM" ] || { first_deploy "$image"; return; }
+  [ -f "$IMAGES" ] || { first_deploy "$image"; return; }
   current="$(active)"
   idle="$(other "$current")"
   # 받는 쪽이 죽었으면 지금 요청은 대기 게이트웨이가 받고 있다. 그것을 교체하면 서비스가 멈춘다
@@ -110,7 +111,7 @@ rollback() {
 command="${1:-}"
 case "$command" in
   deploy) [ -n "${2:-}" ] || fail "이미지를 지정하세요: deploy.sh deploy <image>" ;;
-  rollback | status) [ -f "$UPSTREAM" ] || fail "아직 배포한 적이 없습니다" ;;
+  rollback | status) [ -f "$IMAGES" ] || fail "아직 배포한 적이 없습니다" ;;
   *) sed -n '3,5s/^# *//p' "$0" >&2; exit 2 ;;
 esac
 if [ "$command" = status ]; then
