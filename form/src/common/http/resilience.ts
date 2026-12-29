@@ -26,7 +26,8 @@ const DEFAULT_WINDOW_MS = 30_000;
 const DEFAULT_HALF_OPEN_MS = 30_000;
 const DEFAULT_RETRY_ATTEMPTS = 1;
 const DEFAULT_BULKHEAD_CONCURRENT = 20;
-const DEFAULT_BULKHEAD_QUEUE = 10;
+// 설문 마감 직후처럼 제출이 몰릴 때 바로 503을 내지 않고 기다리게 한다(#34). 동시 호출 수는 그대로라 하위 서비스 부하는 늘지 않는다.
+const DEFAULT_BULKHEAD_QUEUE = 40;
 const RETRY_DELAY_MS = 200;
 
 /**
