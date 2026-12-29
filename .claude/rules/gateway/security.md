@@ -1,8 +1,12 @@
 ---
 paths:
   - "gateway/**"
+  - "gateway-go/**"
 ---
 # Gateway Security Rules
+
+> These rules also apply to `gateway-go`. File, class and library names below are the NestJS ones; in
+> `gateway-go`, keep the same behavior in the matching Go package (see `gateway-go/README.md`).
 
 ## Strictly Forbidden
 
