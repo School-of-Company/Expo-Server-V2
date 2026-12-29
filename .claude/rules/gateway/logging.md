@@ -4,9 +4,13 @@ paths:
   - "gateway/src/tracing/**"
   - "gateway/src/proxy/http-access-log.middleware.ts"
   - "gateway/src/main.ts"
+  - "gateway-go/**"
 ---
 
 # Logging
+
+> These rules also apply to `gateway-go`. File, class and library names below are the NestJS ones; in
+> `gateway-go`, keep the same behavior in the matching Go package (see `gateway-go/README.md`).
 
 The Expo log standard, shared by every service (Spring and Nest) so the shared Loki in Expo-Monitoring labels them the same way:
 

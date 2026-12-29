@@ -7,5 +7,6 @@
     { "folder": "spo", "compose": true },
     { "folder": "user" }
   ],
-  "node": ["config", "gateway", "notification"]
+  "node": ["config", "gateway", "notification"],
+  "go": ["gateway-go"]
 }
