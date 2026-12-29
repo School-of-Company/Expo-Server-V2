@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { EurekaClientModule } from '../eureka/eureka-client.module';
+import { HttpDrain } from './http-drain';
 import { HttpMetricsMiddleware } from './http-metrics.middleware';
 import { LoadBalancerService } from './load-balancer.service';
 import { ProxyController } from './proxy.controller';
@@ -20,6 +21,7 @@ import {
     LoadBalancerService,
     UpstreamHealthPoller,
     HttpMetricsMiddleware,
+    HttpDrain,
     { provide: UPSTREAM_TIMEOUT_MS, useValue: DEFAULT_UPSTREAM_TIMEOUT_MS },
     {
       provide: UPSTREAM_CONNECT_TIMEOUT_MS,
