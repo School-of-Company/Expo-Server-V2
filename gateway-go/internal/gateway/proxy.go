@@ -10,7 +10,6 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"gateway-go/internal/request"
@@ -19,8 +18,8 @@ import (
 )
 
 const (
-	// upstreamMaxConns 는 인스턴스 하나에 여는 연결 수의 한도다. 넘는 요청은 빈 연결을 기다린다.
-	upstreamMaxConns = 512
+	// upstreamMaxConns 는 인스턴스 하나에 여는 연결 수의 한도다. 요청 수의 상한과 같아서 연결을 기다리는 요청이 없다.
+	upstreamMaxConns = upstream.MaxInFlight
 	// upstreamIdleTimeout 은 서비스의 keep-alive 시간(Node 5초)보다 짧아야 한다. 길면 서비스가 막 닫은 연결로 요청을 보낸다.
 	upstreamIdleTimeout    = 4 * time.Second
 	upstreamConnectTimeout = 2 * time.Second
@@ -40,7 +39,7 @@ var (
 	singletonHeaders = []string{"Authorization", "Content-Type", "From", "If-Modified-Since", "If-Unmodified-Since", "Max-Forwards", "Referer", "User-Agent"}
 )
 
-// forward 는 인스턴스를 골라 요청을 보낸다. 재시도, 격리, 벌크헤드(#137)는 여기에 더한다.
+// forward 는 인스턴스를 골라 요청을 보낸다. 연결하지 못했고 본문이 없는 요청만 다른 인스턴스로 한 번 더 보낸다.
 func forward(balancer *upstream.Balancer, proxy http.Handler, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		view := request.From(r)
@@ -53,70 +52,107 @@ func forward(balancer *upstream.Balancer, proxy http.Handler, log *slog.Logger) 
 			// 떠난 클라이언트의 요청이 전달되고, 사용자가 다시 시도하면 같은 일이 두 번 처리된다.
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
-				badRequest(w)
+				refuse(w, badBodyStatus(err))
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
 		}
-		target, err := balancer.Pick(r.Context(), view.App)
-		if err != nil {
-			abortIfClientLeft(r)
-			log.Error("Could not pick an instance", "app", view.App, "error", err.Error())
-			if errors.Is(err, upstream.ErrNoHealthyInstance) {
-				respond.JSON(w, http.StatusServiceUnavailable, respond.Error{Message: "Service Unavailable"})
-			} else {
-				respond.JSON(w, http.StatusBadGateway, respond.Error{Message: "Bad Gateway"})
-			}
-			return
-		}
-		view.Target = target
-
 		// ReverseProxy 가 요청을 복사하기 전에 지운다. Upgrade 가 남으면 연결을 터널로 바꾸고, Expect 는 서버가 이미 처리했다.
 		r.Header.Del("Upgrade")
 		r.Header.Del("Expect")
-		r.Body = &clientBody{ReadCloser: r.Body}
-		proxy.ServeHTTP(w, r)
+
+		x, answered := newExchange(w, r), false
+		defer func() {
+			if !answered {
+				if err := x.failure(r); err != nil {
+					log.Error("Upstream response was cut", "app", view.App, "target", view.Target, "error", err.Error())
+				}
+			}
+			x.finish(answered)
+		}()
+		if err := deliver(balancer, proxy, x, w, r); err != nil {
+			x.fail(w, r, err, log)
+		}
+		answered = true
 	})
 }
 
-func newProxy(log *slog.Logger) *httputil.ReverseProxy {
+// deliver 는 응답을 끝까지 전달하면 nil 을 돌려준다. 응답을 시작하지 못했으면 오류를 돌려준다.
+func deliver(balancer *upstream.Balancer, proxy http.Handler, x *exchange, w http.ResponseWriter, r *http.Request) error {
+	view := request.From(r)
+	target, err := balancer.Pick(x.ctx, view.App)
+	if err != nil {
+		return err
+	}
+	if r.ContentLength < 0 || r.ContentLength > maxBufferedBody {
+		r.Body = x.stream(r.Body)
+	}
+	for retried := false; ; retried = true {
+		view.Target = target
+		x.hold(func() { balancer.Release(target) })
+		if err = x.send(proxy, w, r); err == nil {
+			return nil
+		}
+		x.free()
+		reason := connectFailure(err)
+		if reason == "" {
+			return err
+		}
+		balancer.ConnectFailed(view.App, target, reason)
+		if retried || r.ContentLength != 0 {
+			return err
+		}
+		other, pickErr := balancer.PickOther(x.ctx, view.App, target)
+		if errors.Is(pickErr, upstream.ErrBusy) {
+			return pickErr
+		}
+		if pickErr != nil {
+			return err // 다른 곳이 없으면 첫 실패로 답한다
+		}
+		target = other
+	}
+}
+
+// fail 은 응답을 시작하지 못한 요청에 답한다. 클라이언트 잘못, 떠난 클라이언트, 서비스 장애를 이 순서로 가린다.
+func (x *exchange) fail(w http.ResponseWriter, r *http.Request, err error, log *slog.Logger) {
+	if status := x.clientFault(r); status != 0 {
+		refuse(w, status)
+		return
+	}
+	abortIfClientLeft(r)
+	if x.body.unfinished() {
+		w.Header().Set("Connection", "close")
+	}
+	status := http.StatusBadGateway
+	switch {
+	case errors.Is(err, upstream.ErrNoHealthyInstance), errors.Is(err, upstream.ErrBusy):
+		status = http.StatusServiceUnavailable
+	case errors.Is(err, errUpstreamTimeout):
+		status = http.StatusGatewayTimeout
+	}
+	if !errors.Is(err, upstream.ErrBusy) { // 상한에 닿은 것은 요청마다 남기지 않고 Balancer 가 남긴다
+		view := request.From(r)
+		log.Error("Upstream request failed", "app", view.App, "target", view.Target, "status", status, "error", err.Error())
+	}
+	respond.JSON(w, status, respond.Error{Message: http.StatusText(status)})
+}
+
+func newProxy() *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
-		Rewrite:       rewrite,
-		Transport:     newTransport(),
-		FlushInterval: -1, // 받은 조각을 바로 보낸다
-		ErrorLog:      slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if body, ok := r.Body.(*clientBody); ok && body.failed.Load() {
-				badRequest(w)
-				return
-			}
-			abortIfClientLeft(r)
-			view := request.From(r)
-			log.Error("Upstream request failed", "app", view.App, "target", view.Target, "error", err.Error())
-			respond.JSON(w, http.StatusBadGateway, respond.Error{Message: "Bad Gateway"})
-		},
+		Rewrite:        rewrite,
+		Transport:      newTransport(),
+		FlushInterval:  -1,                                        // 받은 조각을 바로 보낸다
+		ErrorLog:       slog.NewLogLogger(slog.DiscardHandler, 0), // 실패는 앱과 인스턴스를 붙여 forward 가 남긴다
+		ModifyResponse: func(res *http.Response) error { return exchangeOf(res.Request).startResponse(res) },
+		// 답하지 않고 넘긴다. forward 가 다른 인스턴스로 다시 보낼 수 있다.
+		ErrorHandler: func(_ http.ResponseWriter, r *http.Request, err error) { exchangeOf(r).err = err },
 	}
-}
-
-// clientBody 는 요청 본문을 읽다 난 오류를 기억한다. Transport 는 이 오류와 서비스의 오류를 구별해 주지 않는다.
-type clientBody struct {
-	io.ReadCloser
-	failed atomic.Bool
-}
-
-func (b *clientBody) Read(p []byte) (int, error) {
-	n, err := b.ReadCloser.Read(p)
-	// 서비스 쪽이 먼저 실패하면 Transport 가 본문을 닫는다. 그 뒤의 읽기 오류는 클라이언트 잘못이 아니다.
-	if err != nil && err != io.EOF && !errors.Is(err, http.ErrBodyReadAfterClose) {
-		b.failed.Store(true)
-	}
-	return n, err
 }
 
 func newTransport() *http.Transport {
 	return &http.Transport{
-		// Proxy 를 비워 HTTP_PROXY 를 따르지 않는다. 응답 헤더 제한 시간은 #137 에서 정한다.
-		DialContext:         (&net.Dialer{Timeout: upstreamConnectTimeout}).DialContext,
+		// Proxy 를 비워 HTTP_PROXY 를 따르지 않는다. ResponseHeaderTimeout 대신 exchange 가 멈춘 시간을 잰다.
+		DialContext:         trackDial((&net.Dialer{Timeout: upstreamConnectTimeout}).DialContext),
 		MaxConnsPerHost:     upstreamMaxConns,
 		MaxIdleConnsPerHost: upstreamMaxConns,
 		IdleConnTimeout:     upstreamIdleTimeout,

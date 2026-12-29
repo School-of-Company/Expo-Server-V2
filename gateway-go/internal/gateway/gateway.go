@@ -25,17 +25,18 @@ func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger) (http
 	}
 	balancer := upstream.NewBalancer(lookup, cfg.Upstream, log.With("module", "Balancer"))
 
-	handler := forward(balancer, newProxy(log.With("module", "Proxy")), log.With("module", "Proxy"))
+	handler := forward(balancer, newProxy(), log.With("module", "Proxy"))
 	handler = health(handler)
 	handler = auth.Require(verifier, cfg.PublicPaths, handler)
 	return enter(cfg.Prefixes, handler), nil
 }
 
-// NewServer 의 시간과 크기 제한은 Node 의 기본값과 같다. 요청 전체와 응답의 제한 시간은 #137 에서 정한다.
+// NewServer 의 시간과 크기 제한은 Node 의 기본값과 같다. ReadTimeout 은 요청을 다 받으면 net/http 가 풀어서 응답과 SSE 를 끊지 않는다.
 func NewServer(handler http.Handler, log *slog.Logger) *http.Server {
 	return &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 60 * time.Second,
+		ReadTimeout:       requestTimeout,
 		IdleTimeout:       6 * time.Second,
 		// net/http 가 4KiB 를 더해 실제 한도는 16KiB 다.
 		MaxHeaderBytes: 12 << 10,
@@ -67,7 +68,7 @@ func enter(prefixes map[string]string, next http.Handler) http.Handler {
 			return
 		}
 		if err != nil {
-			badRequest(w)
+			refuse(w, http.StatusBadRequest)
 			return
 		}
 		view.App = resolve(prefixes, view.Path)
@@ -101,10 +102,10 @@ func (w *response) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-// badRequest 는 HTTP 로 읽을 수 없는 요청을 Node 처럼 본문 없는 400 으로 끊는다.
-func badRequest(w http.ResponseWriter) {
+// refuse 는 HTTP 로 읽을 수 없거나(400) 다 오지 않은(408) 요청을 Node 처럼 본문 없이 답하고 끊는다.
+func refuse(w http.ResponseWriter, status int) {
 	w.Header().Set("Connection", "close")
-	w.WriteHeader(http.StatusBadRequest)
+	w.WriteHeader(status)
 }
 
 // resolve 는 가장 긴 접두사의 앱 이름을 고른다. 없으면 빈 문자열이다.
