@@ -1,0 +1,68 @@
+name: CI notify
+
+# CI 가 끝나면 Discord 로 실행당 카드 하나를 보낸다. 실패하면 어떤 검사의 어떤 단계가 터졌는지 적는다.
+# workflow_run 은 기본 브랜치(develop)에 있는 이 파일로 돈다.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: read
+
+jobs:
+  discord:
+    # 통과는 PR 에서만 알린다(머지 큐·push 에서 또 알리면 중복이다). 새 push 로 취소된 실행은 알리지 않는다.
+    if: >-
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Discord 알림 전송
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBHOOK: ${{ secrets.CI_DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "::warning::CI_DISCORD_WEBHOOK_URL secret 이 없어 알림을 보내지 않습니다"
+            exit 0
+          fi
+
+          run=$(jq -c .workflow_run "$GITHUB_EVENT_PATH")
+          failed='[]'
+          if [ "$(jq -r .conclusion <<< "$run")" != success ]; then
+            # ci-ok 는 앞선 검사의 결과를 모으기만 하므로 뺀다
+            failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$(jq -r .id <<< "$run")/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name != "ci-ok" and (.conclusion | IN("failure", "timed_out", "cancelled")))
+                | {name, html_url, step: ([.steps[]? | select(.conclusion == "failure") | .name][0])}' | jq -sc .)
+          fi
+
+          jq -n --argjson run "$run" --argjson failed "$failed" '
+            ($run.conclusion == "success") as $ok
+            # 머지 큐 실행에는 PR 정보가 없어 브랜치 이름(gh-readonly-queue/develop/pr-144-…)에서 번호를 얻는다
+            | ($run.pull_requests[0].number // ($run.head_branch | capture("^gh-readonly-queue/.*/pr-(?<n>[0-9]+)-").n) // null) as $pr
+            | (($run.updated_at | fromdate) - ($run.run_started_at | fromdate)) as $sec
+            | {
+                username: "Expo CI",
+                allowed_mentions: {parse: []},
+                embeds: [{
+                  author: {name: $run.actor.login, icon_url: $run.actor.avatar_url, url: $run.actor.html_url},
+                  title: ((if $ok then "✅ CI 통과" else "❌ CI 실패" end) + (if $pr then " · PR #\($pr)" else "" end)),
+                  url: $run.html_url,
+                  color: (if $ok then 5763719 else 15548997 end),
+                  description: ([
+                    (if $run.event == "merge_group" then "머지 큐에서 실패했습니다. 고친 뒤 다시 큐에 넣어 주세요." else "**\($run.display_title)**" end),
+                    (if $ok then "모든 검사를 통과했습니다." else empty end),
+                    (if $failed == [] then empty else "\n**실패한 검사 \($failed | length)개**" end),
+                    # Discord 글자 수 제한(4096자)을 넘지 않게 15개까지만 적는다
+                    ($failed[:15][] | "🔴 **\(.name)**\(if .step then " — `\(.step)`" else "" end) · [로그 보기](\(.html_url))")
+                  ] | join("\n")),
+                  fields: [
+                    (if $run.event == "merge_group" then empty else {name: "브랜치", value: "`\($run.head_branch)`", inline: true} end),
+                    {name: "걸린 시간", value: "\($sec / 60 | floor)분 \($sec % 60)초", inline: true}
+                  ],
+                  timestamp: $run.updated_at
+                }]
+              }' |
+            curl -sS --fail-with-body --retry 3 -H 'Content-Type: application/json' -d @- "$WEBHOOK"
