@@ -32,6 +32,19 @@ func ReadEnv(lookup func(string) (string, bool)) (Env, error) {
 	return Env{configServerURL, profile, password}, nil
 }
 
+// ReadInstanceEnv 는 Eureka 에 알릴 이 게이트웨이의 호스트 이름과 IP 를 읽는다. 둘 다 필수다.
+func ReadInstanceEnv(lookup func(string) (string, bool)) (hostName, ipAddr string, err error) {
+	hostName, _ = lookup("INSTANCE_HOSTNAME")
+	if hostName == "" {
+		return "", "", errors.New("Missing required env var: INSTANCE_HOSTNAME")
+	}
+	ipAddr, _ = lookup("INSTANCE_IP_ADDR")
+	if ipAddr == "" {
+		return "", "", errors.New("Missing required env var: INSTANCE_IP_ADDR")
+	}
+	return hostName, ipAddr, nil
+}
+
 // ListenPort 는 PORT 환경 변수, 설정의 port, 3000 순서로 고른다. 범위를 벗어난 값은 net.Listen 이 거부한다.
 func ListenPort(env string, configured float64) string {
 	port, err := strconv.ParseFloat(strings.TrimSpace(env), 64)

@@ -91,6 +91,19 @@ func parseEureka(root object, cfg *Config) error {
 		}
 		cfg.Eureka.RequestTimeout = time.Duration(ms) * time.Millisecond
 	}
+	cfg.Eureka.Heartbeat, cfg.Eureka.Lease = 30*time.Second, 90*time.Second
+	for name, into := range map[string]*time.Duration{"heartbeatIntervalSeconds": &cfg.Eureka.Heartbeat, "leaseDurationSeconds": &cfg.Eureka.Lease} {
+		if raw := eureka[name]; raw != nil {
+			seconds, ok := integer(raw)
+			if !ok || seconds <= 0 || seconds > maxTimeoutMs/1000 {
+				return invalid(fmt.Sprintf("eureka.%s must be a positive integer of at most %d", name, maxTimeoutMs/1000))
+			}
+			*into = time.Duration(seconds) * time.Second
+		}
+	}
+	if cfg.Eureka.Heartbeat >= cfg.Eureka.Lease {
+		return invalid("eureka.heartbeatIntervalSeconds must be smaller than eureka.leaseDurationSeconds")
+	}
 	return nil
 }
 
