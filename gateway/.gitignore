@@ -1,3 +1,6 @@
 # Load test
 load-test/results/
 load-test/.tmp/
+
+# Blue-Green deploy state
+deploy/state/

@@ -1,0 +1,57 @@
+# 게이트웨이 무중단 배포(Blue-Green). 직접 실행하지 않고 deploy.sh로 실행한다. 사용법은 README.md에 있다.
+name: expo-gateway-bluegreen
+
+x-gateway: &gateway
+  restart: unless-stopped
+  # 종료할 때 처리 중인 요청을 마칠 시간. 게이트웨이의 종료 기한(8초)보다 길어야 한다
+  stop_grace_period: 10s
+  env_file:
+    - ${GATEWAY_ENV_FILE:-../.env}
+  # Linux에는 host.docker.internal이 기본으로 없다
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  nginx:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-3000}:80"
+    volumes:
+      - ./nginx/gateway.conf:/etc/nginx/conf.d/default.conf:ro
+      # 파일이 아니라 폴더를 연결한다. 파일을 연결하면 deploy.sh가 바꾼 파일이 컨테이너에 보이지 않는다
+      - ${STATE_DIR:-./state}:/etc/nginx/state:ro
+    networks:
+      gateway: { ipv4_address: 172.30.132.10 }
+
+  blue:
+    <<: *gateway
+    image: ${BLUE_IMAGE:?deploy.sh로 실행하세요}
+    environment: &gateway-env
+      PORT: "3000"
+      # 컨테이너 네트워크 안에서만 열린다. 포트를 publish하지 않는다
+      METRICS_HOST: 0.0.0.0
+      INSTANCE_HOSTNAME: gateway-blue
+      INSTANCE_IP_ADDR: 172.30.132.11
+    networks:
+      gateway: { ipv4_address: 172.30.132.11 }
+
+  green:
+    <<: *gateway
+    image: ${GREEN_IMAGE:?deploy.sh로 실행하세요}
+    environment:
+      <<: *gateway-env
+      INSTANCE_HOSTNAME: gateway-green
+      INSTANCE_IP_ADDR: 172.30.132.12
+    networks:
+      gateway: { ipv4_address: 172.30.132.12 }
+
+networks:
+  gateway:
+    # 주소를 고정한다. 이름을 쓰면 대기 게이트웨이가 꺼져 있을 때 Nginx가 이름을 찾지 못해 설정을 읽지 못한다
+    ipam:
+      config:
+        - subnet: 172.30.132.0/24
+          gateway: 172.30.132.1
+          # 주소를 고정하지 않은 컨테이너가 위 주소를 가져가지 않게 한다
+          ip_range: 172.30.132.128/25
