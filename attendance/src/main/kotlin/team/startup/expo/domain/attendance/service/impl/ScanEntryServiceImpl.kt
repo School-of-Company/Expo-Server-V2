@@ -19,6 +19,7 @@ import team.startup.expo.domain.attendance.support.FieldEntryFence
 import team.startup.expo.domain.attendance.support.PreregisterSessionValidator
 import team.startup.expo.domain.attendance.support.RepeatEntryResolver
 import team.startup.expo.domain.attendance.support.ScannerName
+import team.startup.expo.global.client.EntryScanBudget
 import team.startup.expo.global.client.user.RecordEntryReqDto
 import team.startup.expo.global.client.user.RecordEntryResDto
 import team.startup.expo.global.exception.ExpectedException
@@ -32,6 +33,8 @@ import java.time.LocalDateTime
  *
  * 흐름만 여기에 둔다. 유저 서비스 호출은 [EntryUserGateway], "이미 입장"(409) 뒤 판정은 [RepeatEntryResolver],
  * 응답 조립은 [EntryResponses]가 맡는다.
+ *
+ * 스캔 한 번의 다른 서비스 호출은 시간 예산([EntryScanBudget]) 하나를 나눠 쓴다. 예산이 끝나면 더 부르지 않고 503이다.
  *
  * 다른 서비스를 부르는 동안 DB 트랜잭션을 잡고 있지 않도록 이 서비스에는 `@Transactional`을 두지 않는다.
  */
@@ -47,6 +50,12 @@ class ScanEntryServiceImpl(
     private val fieldEntryFence: FieldEntryFence,
 ) : ScanEntryService {
     override fun scan(
+        expoId: String,
+        reqDto: ScanEntryReqDto,
+        scannerName: String?,
+    ): ScanEntryResDto = EntryScanBudget.within { scanWithinBudget(expoId, reqDto, scannerName) }
+
+    private fun scanWithinBudget(
         expoId: String,
         reqDto: ScanEntryReqDto,
         scannerName: String?,

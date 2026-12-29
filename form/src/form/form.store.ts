@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -18,6 +19,7 @@ import {
   type NewDynamicFormField,
 } from './dynamic-form-field.js';
 import { ApplicationType } from './entities/application-type.enum.js';
+import { FormFieldHistoryEntity } from './entities/form-field-history.entity.js';
 import { FormPurpose } from './entities/form-purpose.enum.js';
 import { FormEntity } from './entities/form.entity.js';
 
@@ -100,6 +102,7 @@ export class FormStore {
 
   /**
    * 폼과 입력 필드를 함께 저장한다. 새 필드의 id는 {@link allocateFieldIds}로 받아 작성 순서대로 붙인다.
+   * 첫 버전의 필드 배열을 이력에 남긴다.
    *
    * 삭제된 박람회에는 저장하지 않는다. 박람회 삭제와 같은 잠금 안에서 확인하고 저장하므로, 삭제가
    * 끝나는 순간 폼이 새로 생기는 일이 없다.
@@ -114,7 +117,9 @@ export class FormStore {
       await this.deletedExpos.lockAndAssertNotDeleted(manager, form.expoId);
 
       form.dynamicForms = await this.withIds(manager, fields, []);
-      return manager.save(FormEntity, form);
+      const saved = await manager.save(FormEntity, form);
+      await this.recordFields(manager, saved, saved.version);
+      return saved;
     });
   }
 
@@ -248,6 +253,7 @@ export class FormStore {
   /**
    * 잠근 행 기준으로 입력 필드를 바꿔 저장하고 버전을 1 올린다. 폼을 읽은 뒤 다른 요청이 먼저 고쳤다면 `form.version`은
    * 낡은 값이라 그대로 저장한 뒤 +1 하면 버전이 거꾸로 가므로, 잠근 뒤 읽은 현재 값으로 맞춘 다음 올린다.
+   * 필드 배열이 바뀌었을 때만 새 버전의 배열을 이력에 남긴다.
    */
   private async replaceFields(
     manager: EntityManager,
@@ -263,6 +269,24 @@ export class FormStore {
     );
     await manager.save(FormEntity, form);
     await manager.increment(FormEntity, { id: form.id }, 'version', 1);
+
+    if (!isDeepStrictEqual(form.dynamicForms, locked.dynamicForms)) {
+      await this.recordFields(manager, form, locked.version + 1);
+    }
+  }
+
+  /** 폼의 지금 필드 배열을 `version`의 이력으로 남긴다. */
+  private async recordFields(
+    manager: EntityManager,
+    form: Pick<FormEntity, 'id' | 'expoId' | 'dynamicForms'>,
+    version: number,
+  ): Promise<void> {
+    await manager.insert(FormFieldHistoryEntity, {
+      formId: form.id,
+      version,
+      expoId: form.expoId,
+      fields: form.dynamicForms,
+    });
   }
 
   /** 기존 필드와 짝이 맞으면 그 id를, 아니면 `dynamic_form_id_seq`에서 받은 id를 작성 순서대로 붙인다. */
@@ -282,7 +306,7 @@ export class FormStore {
     );
   }
 
-  /** 폼을 삭제한다. 입력 필드는 폼 행 안(`fields`)에 있어 함께 지워진다. */
+  /** 폼을 삭제한다. 입력 필드는 폼 행 안(`fields`)에 있어 함께 지워지고, 필드 이력은 남는다. */
   async deleteById(id: string): Promise<void> {
     await this.forms.delete({ id });
   }
@@ -300,7 +324,7 @@ export class FormStore {
   }
 
   /**
-   * 박람회의 폼을 모두 삭제하고 지운 개수를 돌려준다. 입력 필드는 폼 행 안에 있어 함께 지워진다.
+   * 박람회의 폼을 모두 삭제하고 지운 개수를 돌려준다. 입력 필드는 폼 행 안에 있어 함께 지워지고, 필드 이력은 남는다.
    * 박람회 삭제 트랜잭션(`ExpoPurgeService`) 안에서 부르므로 그 트랜잭션의 `manager`로 지운다.
    */
   async deleteByExpoId(

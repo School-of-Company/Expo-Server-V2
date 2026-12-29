@@ -29,7 +29,7 @@ import { SurveyStore } from './survey.store.js';
  */
 type SurveyFields = Omit<
   SurveyEntity,
-  'id' | 'createdAt' | 'updatedAt' | 'dynamicSurveys'
+  'id' | 'version' | 'createdAt' | 'updatedAt' | 'dynamicSurveys'
 >;
 
 /**

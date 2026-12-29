@@ -8,7 +8,7 @@ import {
   PrimaryGeneratedColumn,
   type Relation,
 } from 'typeorm';
-import { Occupation } from '../../common/enums/occupation.enum.js';
+import { PARTICIPANT_TYPE_MAX_LENGTH } from '../../common/enums/occupation.enum.js';
 import { SurveyEntity } from './survey.entity.js';
 
 /**
@@ -43,9 +43,12 @@ export class SurveyPublicAnswerEntity {
   @Column({ type: 'jsonb' })
   answers: Record<string, unknown>;
 
-  /** 응답자가 고른 직업. 익명 응답을 직업별(초등학생·교사 등)로 나눠 보려고 문항이 아닌 컬럼으로 둔다. */
-  @Column({ type: 'enum', enum: Occupation })
-  occupation: Occupation;
+  /**
+   * 응답자가 고른 직업(참가자 유형 코드). 익명 응답을 직업별(초등학생·교사 등)로 나눠 보려고 문항이 아닌 컬럼으로 둔다.
+   * 운영자가 더한 유형도 담도록 enum이 아닌 문자열이다.
+   */
+  @Column({ type: 'varchar', length: PARTICIPANT_TYPE_MAX_LENGTH })
+  occupation: string;
 
   /**
    * 이 응답이 설문의 `totalAnswers`에 이미 더해져 있는지. 예전 버전은 응답할 때 `totalAnswers`를 늘렸고, 지금은 늘리지 않고

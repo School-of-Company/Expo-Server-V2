@@ -1519,7 +1519,7 @@ class AdminApplicationHttpTests {
 
     @Test
     fun `사람 필터 검증과 제목 필터는 모든 관리자 조회에 동일하게 적용한다`() {
-        for (filter in listOf("q= ", "q=${"a".repeat(51)}", "q=one&q=two", "occupation=ADMIN", "occupation=", "unknown=1")) {
+        for (filter in listOf("q= ", "q=${"a".repeat(51)}", "q=one&q=two", "occupation=", "unknown=1")) {
             assertEquals(400, admin("?$filter").status)
             assertEquals(400, admin("/summary?$filter").status)
         }

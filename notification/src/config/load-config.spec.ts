@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig } from './load-config';
+import { loadConfig, loadTracingConfig } from './load-config';
 
 const baseEnv = {
   KAFKA_BROKERS: 'kafka-1:9092, kafka-2:9092',
@@ -443,5 +443,41 @@ describe('loadConfig', () => {
 
     await expect(promise).rejects.toThrow(/discord\.participantNumberUrl/);
     await expect(promise).rejects.not.toThrow(/env-key|not-a-url/);
+  });
+});
+
+describe('loadTracingConfig', () => {
+  it('설정이 없거나 비어 있으면 내보내지 않고 새 trace를 모두 샘플링한다', () => {
+    const off = { endpoint: undefined, samplingProbability: 1 };
+
+    expect(loadTracingConfig({})).toEqual(off);
+    expect(
+      loadTracingConfig({
+        OTLP_TRACING_ENDPOINT: ' ',
+        TRACING_SAMPLING_PROBABILITY: '',
+      }),
+    ).toEqual(off);
+  });
+
+  it('endpoint와 샘플링 비율을 읽는다', () => {
+    expect(
+      loadTracingConfig({
+        OTLP_TRACING_ENDPOINT: 'http://alloy:4318/v1/traces',
+        TRACING_SAMPLING_PROBABILITY: '0.25',
+      }),
+    ).toEqual({
+      endpoint: 'http://alloy:4318/v1/traces',
+      samplingProbability: 0.25,
+    });
+  });
+
+  it.each([
+    { OTLP_TRACING_ENDPOINT: 'alloy:4318' },
+    { OTLP_TRACING_ENDPOINT: 'ftp://alloy/v1/traces' },
+    { TRACING_SAMPLING_PROBABILITY: '1.5' },
+    { TRACING_SAMPLING_PROBABILITY: '-0.1' },
+    { TRACING_SAMPLING_PROBABILITY: 'half' },
+  ])('잘못된 값이면 부팅을 실패시킨다 (%o)', (env) => {
+    expect(() => loadTracingConfig(env)).toThrow(/TRACING/);
   });
 });

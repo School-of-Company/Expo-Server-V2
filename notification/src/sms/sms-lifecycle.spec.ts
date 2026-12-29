@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { APP_CONFIG } from '../config/app-config.constants';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import { createAppConfig } from '../../test/fixtures/app-config.fixture';
 import { ParticipantRegisteredConsumer } from './participant-registered.consumer';
 import { QrSmsSentPublisher } from './qr-sms-sent.publisher';
@@ -42,6 +43,7 @@ describe('SMS Kafka lifecycle', () => {
         },
         { provide: SmsEventGuard, useValue: {} },
         { provide: QrSmsService, useValue: {} },
+        { provide: MetricsProvider, useValue: {} },
         QrSmsSentPublisher,
         ParticipantRegisteredConsumer,
       ],

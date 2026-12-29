@@ -7,13 +7,14 @@ import {
   getHttpServer,
   instance,
   type TestAppOptions,
+  UNUSED_JWT_PUBLIC_KEY,
 } from './support/gateway-test-app';
 import type { GatewayConfig } from '../src/bootstrap/gateway-config.types';
 import { MetricsService } from '../src/metrics/metrics.service';
 import { UpstreamHealthPoller } from '../src/proxy/upstream-health.poller';
 
 const gatewayConfig: GatewayConfig = {
-  jwt: { publicKey: 'unused-in-this-test' },
+  jwt: { publicKey: UNUSED_JWT_PUBLIC_KEY },
   eureka: { serviceUrl: 'http://unused:8761/eureka' },
   routing: {
     prefixes: {

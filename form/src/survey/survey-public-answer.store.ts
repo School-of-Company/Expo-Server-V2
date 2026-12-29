@@ -4,7 +4,6 @@ import {
   type EntityManager,
   type QueryDeepPartialEntity,
 } from 'typeorm';
-import { Occupation } from '../common/enums/occupation.enum.js';
 import { SurveyNotFoundException } from '../common/exceptions/domain.exception.js';
 import { SurveyGiftClaimEntity } from './entities/survey-gift-claim.entity.js';
 import { SurveyPublicAnswerEntity } from './entities/survey-public-answer.entity.js';
@@ -29,7 +28,7 @@ const UTC_MICROS = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
 export type PublicAnswerRow = {
   id: string;
   createdAt: string;
-  occupation: Occupation;
+  occupation: string;
   answers: Record<string, unknown>;
 };
 
@@ -66,7 +65,7 @@ export class SurveyPublicAnswerStore {
   async create(
     surveyId: string,
     answers: Record<string, unknown>,
-    occupation: Occupation,
+    occupation: string,
     lotteryPhoneNumber: string | null,
     giftTokenHash: string | null = null,
   ): Promise<DrawOutcome> {

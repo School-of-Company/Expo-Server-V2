@@ -32,10 +32,14 @@ async function migrationsBefore(
         >,
     ),
   );
-  return modules
+  const migrations = modules
     .flatMap((module) => Object.values(module))
-    .map((Migration) => new Migration())
-    .filter((migration) => migration.name !== target.name);
+    .map((Migration) => new Migration());
+  // 뒤의 마이그레이션은 이 마이그레이션이 만든 컬럼(`form.fields` 등)을 쓸 수 있어 돌리지 않는다.
+  return migrations.slice(
+    0,
+    migrations.findIndex((migration) => migration.name === target.name),
+  );
 }
 
 describe.skipIf(adminUrl === undefined)(

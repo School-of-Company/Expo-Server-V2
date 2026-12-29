@@ -1,6 +1,6 @@
 package team.startup.expo.domain.training.service
 
-import team.startup.expo.domain.training.entity.Category
+import team.startup.expo.domain.program.entity.Category
 import java.time.Instant
 import java.util.UUID
 

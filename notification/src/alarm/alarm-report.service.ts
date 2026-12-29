@@ -3,6 +3,7 @@ import { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/app-config.constants';
 import { ApplicantCountProvider } from './applicant-count.provider';
 import {
+  buildLookupFailureReport,
   buildParticipantReport,
   reportSignature,
 } from './build-participant-report';
@@ -10,6 +11,8 @@ import { DiscordProvider } from './discord.provider';
 import { ExpoStatStore } from './expo-stat.store';
 
 const KST_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' });
+// 자정 리포트(00:00:00)는 그날 스냅샷(00:00:30)보다 먼저 나가므로 직전 날짜 스냅샷을 읽는다.
+const SNAPSHOT_DELAY_MS = 60_000;
 
 @Injectable()
 export class AlarmReportService {
@@ -38,11 +41,12 @@ export class AlarmReportService {
     }
 
     const today = KST_DATE.format(now);
+    const snapshotDate = KST_DATE.format(now.getTime() - SNAPSHOT_DELAY_MS);
     try {
-      const counts = await this.applicantCounts.findAll();
+      const { counts, failed } = await this.applicantCounts.findAll();
       const expoIds = counts.map((count) => count.expoId);
       const [yesterday, lastSent] = await Promise.all([
-        this.store.findYesterday(expoIds),
+        this.store.findYesterday(expoIds, snapshotDate),
         this.store.findLastSent(expoIds),
       ]);
       const changed = counts
@@ -52,13 +56,13 @@ export class AlarmReportService {
           previous: lastSent[index],
         }))
         .filter(({ signature, previous }) => signature !== previous);
-      if (changed.length === 0) {
+      if (changed.length === 0 && failed.length === 0) {
         return;
       }
-      await this.discord.sendEmbeds(
-        webhookUrl,
-        changed.map(({ stat }) => buildParticipantReport(stat, today)),
-      );
+      await this.discord.sendEmbeds(webhookUrl, [
+        ...changed.map(({ stat }) => buildParticipantReport(stat, today)),
+        ...failed.map(({ title }) => buildLookupFailureReport(title, today)),
+      ]);
       await this.store.saveLastSent(
         changed.map(({ stat, signature }) => ({
           expoId: stat.expoId,
@@ -73,12 +77,14 @@ export class AlarmReportService {
     }
   }
 
-  async saveYesterdayApplicantCount(): Promise<void> {
+  async saveYesterdayApplicantCount(now: Date = new Date()): Promise<void> {
     if (!this.applicantCounts.isConfigured()) {
       return;
     }
-    for (const count of await this.applicantCounts.findAll()) {
-      await this.store.saveYesterday(count.expoId, count.confirmed);
+    const date = KST_DATE.format(now);
+    const { counts } = await this.applicantCounts.findAll();
+    for (const count of counts) {
+      await this.store.saveYesterday(count.expoId, count.confirmed, date);
     }
   }
 }

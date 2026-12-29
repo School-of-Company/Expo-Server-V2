@@ -1,3 +1,4 @@
+import { createPublicKey, type KeyObject } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   DocsConfig,
@@ -5,16 +6,28 @@ import type {
   RateLimitConfig,
   RoutingConfig,
 } from '../bootstrap/gateway-config.types';
+import { InvalidGatewayConfigError } from '../bootstrap/gateway-config.validate';
 import type { UpstreamPolicyConfig } from '../proxy/upstream-policy';
 import { GATEWAY_CONFIG } from './gateway-config.tokens';
 import { DEFAULT_RATE_LIMIT } from './gateway-config.defaults';
 
 @Injectable()
 export class GatewayConfigService {
-  constructor(@Inject(GATEWAY_CONFIG) private readonly config: GatewayConfig) {}
+  private readonly jwtPublicKey: KeyObject;
 
-  getJwtPublicKey(): string {
-    return this.config.jwt.publicKey;
+  constructor(@Inject(GATEWAY_CONFIG) private readonly config: GatewayConfig) {
+    // Parsed once: given a PEM string, jsonwebtoken re-parses it per request.
+    try {
+      this.jwtPublicKey = createPublicKey(config.jwt.publicKey);
+    } catch {
+      throw new InvalidGatewayConfigError(
+        'jwt.publicKey must be a valid PEM public key',
+      );
+    }
+  }
+
+  getJwtPublicKey(): KeyObject {
+    return this.jwtPublicKey;
   }
 
   getEureka() {

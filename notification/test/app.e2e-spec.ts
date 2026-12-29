@@ -760,9 +760,9 @@ describe('Notification server (e2e)', () => {
       const fields = embedFields(discordCalls()[0]);
       expect(fields.map((field) => field.value)).toEqual([
         '광주 박람회',
-        '0',
+        '기록 없음',
         '30',
-        '+30',
+        '기록 없음',
         '0',
         '30',
       ]);

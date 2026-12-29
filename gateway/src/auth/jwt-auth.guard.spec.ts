@@ -32,7 +32,7 @@ function makeGuard(
   const gatewayConfig = {
     getPublicPaths: () => publicPaths,
     getDocs: () => (docsEnabled ? { enabled: true } : undefined),
-    getJwtPublicKey: () => publicKeyPem,
+    getJwtPublicKey: () => publicKey,
   } as unknown as GatewayConfigService;
   return new JwtAuthGuard(gatewayConfig);
 }

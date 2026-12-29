@@ -14,15 +14,14 @@ import team.startup.expo.domain.expo.presentation.dto.response.ProgramDefinition
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramMutation
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramPolicyBulkResult
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramPolicyBulkStatus
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.repository.ProgramChangeRepository
 import team.startup.expo.domain.expo.repository.ProgramFormChangeRepository
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.Program
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.presentation.dto.request.ProgramInput
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.domain.training.repository.TrainingSmsOutboxRepository
 import team.startup.expo.global.common.time.toProgramLocalDateTime
 import team.startup.expo.global.exception.ExpectedException
@@ -35,8 +34,7 @@ class ProgramPolicySupport(
     private val expos: ExpoRepository,
     private val operations: TrainingSmsOutboxRepository,
     private val changes: ProgramChangeRepository,
-    private val standards: StandardProgramRepository,
-    private val trainings: TrainingProgramRepository,
+    private val programs: ProgramRepository,
     private val client: ProgramPolicyClient,
     private val transactions: TransactionTemplate,
     private val mapper: ObjectMapper,
@@ -53,42 +51,7 @@ class ProgramPolicySupport(
 
     fun json(policy: ProgramPolicyRequest?): String? = policy?.let { mapper.writeValueAsString(it) }
 
-    fun definition(program: StandardProgram): ProgramDefinition =
-        ProgramDefinition(
-            requireNotNull(program.expo).id,
-            ProgramType.STANDARD,
-            program.id,
-            program.title,
-            program.startedAt,
-            program.endedAt,
-            groupId = program.groupId,
-            policy = policy(program.policyJson),
-            revision = program.revision,
-            place = program.place,
-            categoryId = program.categoryId,
-            entryTimeCheck = program.entryTimeCheck,
-            recordsLeave = program.recordsLeave,
-            personType = program.personType,
-        )
-
-    fun definition(program: TrainingProgram): ProgramDefinition =
-        ProgramDefinition(
-            requireNotNull(program.expo).id,
-            ProgramType.TRAINING,
-            program.id,
-            program.title,
-            program.startedAt,
-            program.endedAt,
-            program.category,
-            program.groupId,
-            policy(program.policyJson),
-            program.revision,
-            place = program.place,
-            categoryId = program.categoryId,
-            entryTimeCheck = program.entryTimeCheck,
-            recordsLeave = program.recordsLeave,
-            personType = program.personType,
-        )
+    fun definition(program: Program): ProgramDefinition = ProgramDefinition.of(program, policy(program.policyJson))
 
     fun ensureAvailable(
         expoId: String,
@@ -115,6 +78,39 @@ class ProgramPolicySupport(
     }
 
     fun payload(change: ProgramChange): ProgramChangePayload = mapper.readValue(change.payloadJson, ProgramChangePayload::class.java)
+
+    fun create(
+        expoId: String,
+        type: ProgramType,
+        input: ProgramInput,
+    ): ProgramDefinition =
+        create(
+            expoId,
+            type,
+            input.title,
+            input.startedAt.toString(),
+            input.endedAt.toString(),
+            input.category,
+            input.policy,
+            input.place,
+            input.categoryId,
+        )
+
+    fun update(
+        current: ProgramDefinition,
+        input: ProgramInput,
+    ): ProgramMutation? =
+        update(
+            current,
+            input.title,
+            input.startedAt.toString(),
+            input.endedAt.toString(),
+            input.category,
+            input.policy,
+            input.revision,
+            input.place,
+            input.categoryId,
+        )
 
     fun create(
         expoId: String,
@@ -209,8 +205,7 @@ class ProgramPolicySupport(
         build: (Expo) -> ProgramChangePayload,
     ): ProgramChange? =
         transaction {
-            val expo = expos.findLockedById(expoId) ?: missingExpo()
-            if (expo.deletingAt != null) conflict("삭제 중인 박람회입니다.")
+            val expo = expos.lockActive(expoId)
             changes.findByIdOrNull(expoId)?.let {
                 if (it.commandJson != command) conflict("진행 중인 프로그램 변경을 먼저 재시도해 주세요.")
                 return@transaction it
@@ -243,9 +238,7 @@ class ProgramPolicySupport(
         val pending =
             stage(expoId, command) {
                 results.clear()
-                val currents =
-                    standards.findByExpoIdOrderByIdAsc(expoId).map(::definition) +
-                        trainings.findByExpoIdOrderByIdAsc(expoId).map(::definition)
+                val currents = programs.findByExpoIdOrderByTypeAscIdAsc(expoId).map(::definition)
                 val mutations =
                     currents.mapNotNull { current ->
                         val policy = current.policy
@@ -306,9 +299,7 @@ class ProgramPolicySupport(
         if (!start.isBefore(end)) throw ExpectedException(HttpStatus.BAD_REQUEST, "프로그램 시작은 종료보다 빨라야 합니다.")
         definition.policy?.validate()
         if (linkedGroup != null) {
-            val owners =
-                standards.findByGroupId(linkedGroup).map { requireNotNull(it.expo).id to ProgramType.STANDARD } +
-                    trainings.findByGroupId(linkedGroup).map { requireNotNull(it.expo).id to ProgramType.TRAINING }
+            val owners = programs.findByGroupId(linkedGroup).map { requireNotNull(it.expo).id to it.type }
             if (owners.isEmpty()) throw ExpectedException(HttpStatus.NOT_FOUND, "프로그램 묶음을 찾지 못 했습니다.")
             if (owners.any { it.first != definition.expoId || it.second != definition.programType }) {
                 throw ExpectedException(HttpStatus.BAD_REQUEST, "다른 행사 또는 유형의 프로그램 묶음입니다.")
@@ -415,8 +406,6 @@ class ProgramPolicySupport(
         val version: Long?,
         val failure: ExpectedException?,
     )
-
-    private fun missingExpo(): Nothing = throw ExpectedException(HttpStatus.NOT_FOUND, "박람회를 찾지 못 했습니다.")
 
     private fun conflict(message: String): Nothing = throw ExpectedException(HttpStatus.CONFLICT, message)
 }

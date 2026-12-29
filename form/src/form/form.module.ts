@@ -5,6 +5,7 @@ import { DeletedExpoModule } from '../deleted-expo/deleted-expo.module.js';
 import { ExpoClientModule } from '../expo-client/expo-client.module.js';
 import { UserClientModule } from '../user-client/user-client.module.js';
 import { ProgramAdminAccessGuard } from './program-admin-access.guard.js';
+import { FormFieldHistoryEntity } from './entities/form-field-history.entity.js';
 import { FormEntity } from './entities/form.entity.js';
 import { FormController } from './form.controller.js';
 import { FormService } from './form.service.js';
@@ -17,7 +18,7 @@ import { ProgramFormController } from './program-form.controller.js';
 @Module({
   imports: [
     AdminAccessModule,
-    TypeOrmModule.forFeature([FormEntity]),
+    TypeOrmModule.forFeature([FormEntity, FormFieldHistoryEntity]),
     DeletedExpoModule,
     ExpoClientModule,
     UserClientModule,

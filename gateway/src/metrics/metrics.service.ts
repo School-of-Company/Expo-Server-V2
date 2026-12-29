@@ -66,7 +66,7 @@ export class MetricsService {
 
   private readonly eurekaLookupDuration = new Histogram({
     name: 'gateway_eureka_lookup_duration_seconds',
-    help: 'Per-request Eureka instance lookup time',
+    help: 'Eureka instance lookup time on the request path (cache hits not counted)',
     labelNames: ['app'],
     buckets: LATENCY_BUCKETS,
     registers: [this.registry],
@@ -74,7 +74,7 @@ export class MetricsService {
 
   private readonly eurekaLookupFailures = new Counter({
     name: 'gateway_eureka_lookup_failures_total',
-    help: 'Per-request Eureka instance lookups that failed',
+    help: 'Eureka instance lookups on the request path that failed',
     labelNames: ['app'],
     registers: [this.registry],
   });

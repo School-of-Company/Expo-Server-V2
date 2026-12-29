@@ -7,7 +7,7 @@
 
 ## 직업별 사전등록 집계
 
-`GET /application/admin/expos/{expoId}/preregistrations/summary`의 `occupations[]`는 9개 직업과 `occupation: null`(미상)을 항상 포함한다.
+`GET /application/admin/expos/{expoId}/preregistrations/summary`의 `occupations[]`는 9개 직업과 `occupation: null`(미상)을 항상 포함한다. 운영자가 추가한 참가자 유형은 User가 저장한 유형 코드(유형 이름) 그대로 그 뒤에 코드 순으로 붙는다.
 
 | 값 | 원천 | 미상(null) |
 |---|---|---|
@@ -68,7 +68,7 @@
 
 ### 4. 직업군 표시 규칙
 
-- 서버 응답은 그대로 둔다. 9개 직업별 값과 `occupation: null`을 계속 반환하고 직업군 묶음은 만들지 않는다.
+- 서버 응답은 그대로 둔다. 9개 직업별 값과 `occupation: null`을 계속 반환하고, 운영자가 추가한 유형은 자기 코드로 그 뒤에 붙는다. 직업군 묶음은 만들지 않는다.
 - 권장 표시 매핑(Client):
   - 교원·예비교사 = `TEACHER` + `PRE_SERVICE_TEACHER`. `SCHOOL_STAFF`는 넣지 않는다.
   - 일반(묶음) = 나머지 분류된 직업 7개(`KINDERGARTEN_STUDENT`, `ELEMENTARY_STUDENT`, `MIDDLE_SCHOOL_STUDENT`, `HIGH_SCHOOL_STUDENT`, `SCHOOL_STAFF`, `PARENT`, `GENERAL`)의 합

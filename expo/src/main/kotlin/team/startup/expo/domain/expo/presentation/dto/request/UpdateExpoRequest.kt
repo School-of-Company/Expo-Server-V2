@@ -7,7 +7,9 @@ import jakarta.validation.constraints.Positive
 import jakarta.validation.constraints.PositiveOrZero
 import jakarta.validation.constraints.Size
 import org.hibernate.validator.constraints.CodePointLength
-import team.startup.expo.domain.training.entity.Category
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.presentation.dto.request.ProgramInput
+import team.startup.expo.domain.program.presentation.dto.request.ProgramRequest
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -93,7 +95,9 @@ data class UpdateStandardProgramRequest(
         example = "1",
     )
     val categoryId: Long? = null,
-)
+) : ProgramRequest {
+    override fun toInput() = ProgramInput(id, title, startedAt, endedAt, null, policy, place, categoryId, revision)
+}
 
 @Schema(name = "ExpoUpdateTrainingProgramRequest")
 data class UpdateTrainingProgramRequest(
@@ -128,4 +132,6 @@ data class UpdateTrainingProgramRequest(
         example = "1",
     )
     val categoryId: Long? = null,
-)
+) : ProgramRequest {
+    override fun toInput() = ProgramInput(id, title, startedAt, endedAt, category, policy, place, categoryId, revision)
+}

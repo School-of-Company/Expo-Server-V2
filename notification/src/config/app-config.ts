@@ -339,3 +339,13 @@ export const appConfigSchema = baseAppConfigSchema.refine(
 );
 
 export type AppConfig = z.infer<typeof appConfigSchema>;
+
+// span 내보내기(OTLP/HTTP). Nest·config server보다 먼저 시작해야 해서 env만 읽는다(loadTracingConfig).
+export const tracingConfigSchema = z.object({
+  // 비어 있으면 내보내지 않는다. 예: http://<alloy-host>:4318/v1/traces
+  endpoint: z.url({ protocol: /^https?$/ }).optional(),
+  // 새 trace 중 내보낼 비율. 호출한 쪽의 sampled 플래그는 그대로 따른다.
+  samplingProbability: z.coerce.number().min(0).max(1).default(1),
+});
+
+export type TracingConfig = z.infer<typeof tracingConfigSchema>;

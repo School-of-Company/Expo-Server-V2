@@ -6,6 +6,7 @@ import {
   createTestApp,
   getHttpServer,
   instance,
+  UNUSED_JWT_PUBLIC_KEY,
 } from './support/gateway-test-app';
 
 // supertest connects from 127.0.0.1, i.e. it plays Apache on the same host,
@@ -33,7 +34,7 @@ describe('BFF token and the client IP for rate limits (e2e)', () => {
       throw new Error('Expected an upstream TCP address');
     }
     const gatewayConfig = parseGatewayConfig({
-      jwt: { publicKey: 'unused' },
+      jwt: { publicKey: UNUSED_JWT_PUBLIC_KEY },
       eureka: { serviceUrl: 'http://unused:8761/eureka' },
       routing: { prefixes: { '/auth': 'expo-user-server' } },
       publicPaths: ['/auth'],

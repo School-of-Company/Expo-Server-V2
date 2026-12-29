@@ -6,7 +6,9 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.PositiveOrZero
 import jakarta.validation.constraints.Size
 import org.hibernate.validator.constraints.CodePointLength
-import team.startup.expo.domain.training.entity.Category
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.presentation.dto.request.ProgramInput
+import team.startup.expo.domain.program.presentation.dto.request.ProgramRequest
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -77,7 +79,9 @@ data class CreateStandardProgramRequest(
     @field:CodePointLength(max = NOTICE_PLACE_MAX_LENGTH)
     @field:Schema(description = "Optional place: omitted/null preserves on update; blank clears; max 255 UTF-16 units, no control chars")
     val place: String? = null,
-)
+) : ProgramRequest {
+    override fun toInput() = ProgramInput(null, title, startedAt, endedAt, null, policy, place, null)
+}
 
 data class CreateTrainingProgramRequest(
     @field:CodePointLength(max = PROGRAM_TITLE_MAX_LENGTH)
@@ -97,4 +101,6 @@ data class CreateTrainingProgramRequest(
     @field:CodePointLength(max = NOTICE_PLACE_MAX_LENGTH)
     @field:Schema(description = "Optional place: omitted/null preserves on update; blank clears; max 255 UTF-16 units, no control chars")
     val place: String? = null,
-)
+) : ProgramRequest {
+    override fun toInput() = ProgramInput(null, title, startedAt, endedAt, category, policy, place, null)
+}

@@ -3,11 +3,11 @@ import { ConditionalModule, ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EurekaModule } from '@school-of-company/nestjs-eureka';
-import { DicoshotModule } from 'dicoshot-nest';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { DomainExceptionFilter } from './common/exceptions/domain-exception.filter.js';
-import { dicoshotFilterOptions } from './common/notification/dicoshot-filter.options.js';
+import { UnhandledExceptionFilter } from './common/exceptions/unhandled-exception.filter.js';
+import { NotificationModule } from './common/notification/notification.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import {
   buildEurekaOptions,
@@ -29,19 +29,7 @@ import { SurveyModule } from './survey/survey.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    DicoshotModule.registerAsync({
-      imports: [ConfigModule],
-      useFactory(...args: unknown[]) {
-        const config = args[0] as ConfigService;
-        return {
-          webhookUrl: config.get<string>('DISCORD_WEBHOOK_URL'),
-          applicationName: 'expo-form-server',
-        };
-      },
-      inject: [ConfigService],
-      global: true,
-      filter: dicoshotFilterOptions,
-    }),
+    NotificationModule,
     ScheduleModule.forRoot(),
     ConditionalModule.registerWhen(
       EurekaModule.forRootAsync({
@@ -74,6 +62,8 @@ import { SurveyModule } from './survey/survey.module.js';
   providers: [
     AppService,
     { provide: APP_FILTER, useClass: DomainExceptionFilter },
+    // Nest는 나중에 등록한 전역 필터를 먼저 고른다. 모든 예외가 이 필터를 거쳐 로그로 남게 마지막에 둔다.
+    { provide: APP_FILTER, useClass: UnhandledExceptionFilter },
   ],
 })
 export class AppModule {}

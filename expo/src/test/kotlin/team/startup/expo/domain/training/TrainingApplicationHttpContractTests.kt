@@ -22,13 +22,15 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.repository.ExpoRepository
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.domain.training.presentation.dto.request.ApplyTrainingProgramRequest
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
 import team.startup.expo.domain.training.service.ApplyTrainingProgramService
 import team.startup.expo.support.TestJwt
 import team.startup.expo.support.TrainingApplicationStub
+import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.trainingProgram
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.json.JsonMapper
 import java.net.InetSocketAddress
@@ -65,7 +67,9 @@ class TrainingApplicationHttpContractTests {
     private lateinit var expos: ExpoRepository
 
     @Autowired
-    private lateinit var trainingPrograms: TrainingProgramRepository
+    private lateinit var programRepository: ProgramRepository
+
+    private val trainingPrograms by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
 
     @Autowired
     private lateinit var mapper: ObjectMapper
@@ -99,11 +103,11 @@ class TrainingApplicationHttpContractTests {
         trackApplications = false
         TestClock.now = Instant.parse("2026-09-24T10:00:00+09:00")
         jdbc.execute(
-            "TRUNCATE TABLE tb_training_sms_outbox, tb_expo_image, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE",
+            "TRUNCATE TABLE tb_training_sms_outbox, tb_expo_image, tb_training_program_id_map, tb_program, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE",
         )
         val expo = saveExpo(expoId, "박람회")
         trainingPrograms.save(
-            TrainingProgram(
+            trainingProgram(
                 title = "연수",
                 startedAt = "2026-09-24T09:00",
                 endedAt = "2026-09-24T10:00",
@@ -582,7 +586,7 @@ class TrainingApplicationHttpContractTests {
         ownerExpoId: String,
     ) {
         trainingPrograms.save(
-            TrainingProgram(
+            trainingProgram(
                 title = "추가 연수",
                 startedAt = startedAt,
                 endedAt = "2026-09-25T10:00",

@@ -1,51 +1,42 @@
 package team.startup.expo.domain.standard.service.impl
 
-import org.springframework.data.repository.findByIdOrNull
-import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import team.startup.expo.domain.expo.repository.ExpoRepository
-import team.startup.expo.domain.expo.service.ExpoFeatureSupport
 import team.startup.expo.domain.expo.service.ProgramPolicySupport
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.service.ProgramReadSupport
 import team.startup.expo.domain.standard.presentation.dto.response.StandardProgramTitleResponse
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
 import team.startup.expo.domain.standard.service.GetStandardProgramService
 import team.startup.expo.global.common.time.EXPO_TIME_ZONE
 import team.startup.expo.global.common.time.toProgramLocalDateTime
-import team.startup.expo.global.exception.ExpectedException
 import java.time.Instant
 import java.time.ZoneId
 
 @Service
 class GetStandardProgramServiceImpl(
-    private val expoRepository: ExpoRepository,
-    private val policies: ProgramPolicySupport,
-    private val features: ExpoFeatureSupport,
-    private val standardProgramRepository: StandardProgramRepository,
+    private val programReadSupport: ProgramReadSupport,
+    private val programPolicySupport: ProgramPolicySupport,
 ) : GetStandardProgramService {
     @Transactional(readOnly = true)
     override fun execute(
         expoId: String,
         programId: Long,
     ): StandardProgramTitleResponse {
-        expoRepository.findByIdOrNull(expoId)
-            ?: throw ExpectedException(HttpStatus.NOT_FOUND, "박람회를 찾을 수 없습니다.")
-        val program =
-            standardProgramRepository.findByIdAndExpoId(programId, expoId)
-                ?: throw ExpectedException(HttpStatus.NOT_FOUND, "일반 프로그램을 찾지 못 했습니다.")
-
-        policies.ensureAvailable(expoId)
+        val view = programReadSupport.find(expoId, ProgramType.STANDARD, listOf(programId)).single()
+        // 통합 전처럼 없는 프로그램의 404를 진행 중 변경의 409보다 먼저 답한다.
+        programPolicySupport.ensureAvailable(expoId)
+        val program = view.program
         return StandardProgramTitleResponse(
-            id = requireNotNull(program.id),
+            id = program.legacyId,
             title = program.title,
             place = program.place,
             startedAt = toInstant(program.startedAt),
             endedAt = toInstant(program.endedAt),
             expoId = expoId,
             groupId = program.groupId,
-            policy = policies.policy(program.policyJson),
+            policy = view.policy,
             revision = program.revision,
-            featureEnabled = features.enabled(expoId, "STANDARD_PROGRAM"),
+            featureEnabled = view.featureEnabled,
             categoryId = program.categoryId,
             entryTimeCheck = program.entryTimeCheck,
             recordsLeave = program.recordsLeave,

@@ -10,6 +10,7 @@ import { parseKafkaJson } from '../common/kafka-json';
 import { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/app-config.constants';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import {
   expoChangedEventSchema,
   SUPPORTED_SCHEMA_VERSION,
@@ -35,6 +36,7 @@ export class ExpoChangedConsumer
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(KAFKA_CLIENT) private readonly kafka: Kafka,
     private readonly service: ExpoProjectionService,
+    private readonly metrics: MetricsProvider,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -101,16 +103,18 @@ export class ExpoChangedConsumer
     reason: string,
   ): Promise<void> {
     const { topic, deadLetterTopic } = this.config.expoProjection;
-    await this.producer!.send({
-      topic: deadLetterTopic,
-      messages: [
-        {
-          key: message.key,
-          value: message.value,
-          headers: { 'x-source-topic': topic, 'x-error': reason },
-        },
-      ],
-    });
+    await this.metrics.countPublish(deadLetterTopic, () =>
+      this.producer!.send({
+        topic: deadLetterTopic,
+        messages: [
+          {
+            key: message.key,
+            value: message.value,
+            headers: { 'x-source-topic': topic, 'x-error': reason },
+          },
+        ],
+      }),
+    );
     this.logger.error(
       `박람회 변경 이벤트를 DLQ로 이동: topic=${topic}, offset=${message.offset}`,
       reason,

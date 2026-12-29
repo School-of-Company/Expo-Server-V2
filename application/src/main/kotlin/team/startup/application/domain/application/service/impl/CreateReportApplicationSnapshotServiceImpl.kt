@@ -34,7 +34,7 @@ class CreateReportApplicationSnapshotServiceImpl(
         expoId: UUID,
         request: CreateReportApplicationSnapshotRequest,
     ): ReportApplicationSnapshotPage {
-        val participantIds = participants.resolve(expoId, request.filter.q, request.filter.occupation?.name)
+        val participantIds = participants.resolve(expoId, request.filter.q, request.filter.occupation)
         return requireNotNull(
             writes.execute {
                 val rows = applications.targets(expoId, request.filter.query, 10001, participantIds = participantIds)

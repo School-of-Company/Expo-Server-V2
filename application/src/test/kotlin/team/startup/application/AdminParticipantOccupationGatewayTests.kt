@@ -10,10 +10,15 @@ import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
 import team.startup.application.domain.application.presentation.dto.AdminOccupation
+import team.startup.application.domain.application.presentation.dto.AdminParticipantSearchQuery
+import team.startup.application.domain.application.presentation.dto.AdminPreregisterOccupationSummary
 import team.startup.application.domain.application.service.impl.AdminParticipantGateway
+import team.startup.application.domain.application.service.impl.GetAdminPreregisterSummaryServiceImpl
 import tools.jackson.databind.JsonNode
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.InetSocketAddress
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -27,6 +32,7 @@ class AdminParticipantOccupationGatewayTests {
     private lateinit var gateway: AdminParticipantGateway
     private var status = 200
     private var responseBody: String? = null
+    private var pageBody = "{}"
 
     @BeforeEach
     fun start() {
@@ -34,13 +40,17 @@ class AdminParticipantOccupationGatewayTests {
         server.createContext("/") { exchange ->
             paths.add("${exchange.requestMethod}:${exchange.requestURI}")
             tokens.add(exchange.requestHeaders.getFirst("X-Internal-Token"))
-            val request = mapper.readTree(exchange.requestBody.readAllBytes())
-            requests.add(request)
-            val ids = request["participantIds"]
             val body =
-                responseBody ?: mapper.writeValueAsString(
-                    (0 until ids.size()).map { mapOf("participantId" to ids[it].asLong(), "occupation" to "TEACHER") },
-                )
+                if (exchange.requestMethod == "GET") {
+                    pageBody
+                } else {
+                    val request = mapper.readTree(exchange.requestBody.readAllBytes())
+                    requests.add(request)
+                    val ids = request["participantIds"]
+                    responseBody ?: mapper.writeValueAsString(
+                        (0 until ids.size()).map { mapOf("participantId" to ids[it].asLong(), "occupation" to "TEACHER") },
+                    )
+                }
             val bytes = body.toByteArray()
             exchange.sendResponseHeaders(status, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
@@ -60,7 +70,7 @@ class AdminParticipantOccupationGatewayTests {
         val ids = (1L..10001L).toList()
         val result = gateway.occupations(expoId, ids.reversed() + 1L)
 
-        assertEquals(ids.associateWith { AdminOccupation.TEACHER }, result)
+        assertEquals(ids.associateWith { "TEACHER" }, result)
         assertEquals(listOf(10000, 1), requests.map { it["participantIds"].size() })
         assertEquals(ids, requests.flatMap { it["participantIds"].toList() }.map { it.asLong() })
         assertTrue(requests.all { it["expoId"].stringValue() == expoId.toString() })
@@ -71,15 +81,53 @@ class AdminParticipantOccupationGatewayTests {
     @Test
     fun `명시적인 null 직업은 미상으로 유지하고 매번 최신 원천을 읽는다`() {
         responseBody = """[{"participantId":1,"occupation":"TEACHER"},{"participantId":2,"occupation":null}]"""
-        assertEquals(mapOf(1L to AdminOccupation.TEACHER, 2L to null), gateway.occupations(expoId, listOf(1, 2)))
+        assertEquals(mapOf(1L to "TEACHER", 2L to null), gateway.occupations(expoId, listOf(1, 2)))
         responseBody = """[{"participantId":1,"occupation":"GENERAL"},{"participantId":2,"occupation":null}]"""
-        assertEquals(mapOf(1L to AdminOccupation.GENERAL, 2L to null), gateway.occupations(expoId, listOf(1, 2)))
+        assertEquals(mapOf(1L to "GENERAL", 2L to null), gateway.occupations(expoId, listOf(1, 2)))
         assertEquals(2, requests.size)
     }
 
     @Test
+    fun `운영자가 추가한 참가자 유형 코드는 그대로 전달한다`() {
+        responseBody = """[{"participantId":1,"occupation":"BUYER"}]"""
+        assertEquals(mapOf(1L to "BUYER"), gateway.occupations(expoId, listOf(1)))
+    }
+
+    @Test
+    fun `추가 유형 이름은 참가자 상세와 목록에서 그대로 반환한다`() {
+        pageBody = participantPage(CUSTOM_OCCUPATION)
+
+        assertEquals(CUSTOM_OCCUPATION, gateway.details(expoId, listOf(1))[1L]?.occupation)
+        val page = gateway.search(expoId, AdminParticipantSearchQuery(q = "홍길동"))
+        assertEquals(listOf(CUSTOM_OCCUPATION), page.items.map { it.occupation })
+    }
+
+    @Test
+    fun `추가 유형 필터는 띄어쓰기와 앰퍼샌드를 인코딩해 User로 보낸다`() {
+        pageBody = participantPage(CUSTOM_OCCUPATION)
+
+        assertEquals(listOf(1L), gateway.resolve(expoId, null, CUSTOM_OCCUPATION))
+        val encoded = URLEncoder.encode(CUSTOM_OCCUPATION, StandardCharsets.UTF_8)
+        assertTrue(paths.first().endsWith("&occupation=$encoded"), paths.first())
+    }
+
+    @Test
+    fun `사전등록 직업 집계는 기본 직업과 미분류 뒤에 추가 유형 코드를 붙인다`() {
+        val result =
+            GetAdminPreregisterSummaryServiceImpl.occupationSummaries(
+                mapOf("TEACHER" to 2, "BUYER" to 1, null to 1),
+                mapOf("BUYER" to 3, "AGENT" to 1),
+            )
+
+        assertEquals(AdminOccupation.entries.map { it.name } + listOf(null, "AGENT", "BUYER"), result.map { it.occupation })
+        assertEquals(AdminPreregisterOccupationSummary("BUYER", 1, 3), result.single { it.occupation == "BUYER" })
+        assertEquals(AdminPreregisterOccupationSummary("TEACHER", 2, 0), result.single { it.occupation == "TEACHER" })
+        assertEquals(AdminPreregisterOccupationSummary(null, 1, 0), result.single { it.occupation == null })
+    }
+
+    @Test
     fun `확정자가 없으면 User 설정 없이도 빈 결과를 반환한다`() {
-        assertEquals(emptyMap<Long, AdminOccupation?>(), AdminParticipantGateway(mapper, "", "").occupations(expoId, emptyList()))
+        assertEquals(emptyMap<Long, String?>(), AdminParticipantGateway(mapper, "", "").occupations(expoId, emptyList()))
         assertTrue(requests.isEmpty())
     }
 
@@ -106,7 +154,6 @@ class AdminParticipantOccupationGatewayTests {
                 """[{"participantId":1,"occupation":false},$second]""",
                 """[{"participantId":1,"occupation":{}},$second]""",
                 """[{"participantId":1,"occupation":[]},$second]""",
-                """[{"participantId":1,"occupation":"UNKNOWN"},$second]""",
                 """[{"participantId":1,"occupation":""},$second]""",
             )
         invalid.forEach { body ->
@@ -134,5 +181,30 @@ class AdminParticipantOccupationGatewayTests {
             assertThrows(IllegalArgumentException::class.java) { gateway.occupations(expoId, listOf(id)) }
         }
         assertTrue(requests.isEmpty())
+    }
+
+    private fun participantPage(occupation: String) =
+        mapper.writeValueAsString(
+            mapOf(
+                "items" to
+                    listOf(
+                        mapOf(
+                            "participantId" to 1,
+                            "name" to "홍길동",
+                            "phoneNumber" to null,
+                            "notificationPhoneNumber" to null,
+                            "occupation" to occupation,
+                            "representativeId" to null,
+                            "linkedTraineeId" to null,
+                            "applicationType" to "STANDARD",
+                            "information" to emptyMap<String, Any>(),
+                        ),
+                    ),
+                "nextCursor" to null,
+            ),
+        )
+
+    private companion object {
+        const val CUSTOM_OCCUPATION = "해외 바이어 & A"
     }
 }

@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { Consumer, Kafka, Producer, type KafkaMessage } from 'kafkajs';
 import { isTransientDbError } from '../common/exceptions/postgres-error.util.js';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants.js';
+import { getMetricsRuntime } from '../metrics/metrics-runtime.js';
 import { parseExpoChangedEvent } from './expo-changed-event.js';
 import {
   DEFAULT_EXPO_CHANGED_GROUP_ID,
@@ -52,6 +53,9 @@ export class ExpoChangedConsumer implements OnModuleInit, OnModuleDestroy {
     this.topic = config.get<string>(
       EXPO_CHANGED_TOPIC_KEY,
       DEFAULT_EXPO_CHANGED_TOPIC,
+    );
+    getMetricsRuntime()?.service.registerKafkaTopic(
+      deadLetterTopicOf(this.topic),
     );
     this.consumer = kafka.consumer({
       groupId: config.get<string>(
@@ -136,21 +140,30 @@ export class ExpoChangedConsumer implements OnModuleInit, OnModuleDestroy {
     this.logger.error(
       `박람회 변경 이벤트를 DLT로 보냅니다: ${where} — ${reason}`,
     );
-    await this.producer.send({
-      topic: deadLetterTopicOf(origin.topic),
-      messages: [
-        {
-          key: message.key,
-          value: message.value,
-          headers: {
-            ...message.headers,
-            'kafka_dlt-original-topic': origin.topic,
-            'kafka_dlt-original-partition': String(origin.partition),
-            'kafka_dlt-original-offset': origin.offset,
-            'kafka_dlt-exception-message': reason,
+    const topic = deadLetterTopicOf(origin.topic);
+    const metrics = getMetricsRuntime()?.service;
+    try {
+      await this.producer.send({
+        topic,
+        messages: [
+          {
+            key: message.key,
+            value: message.value,
+            headers: {
+              ...message.headers,
+              'kafka_dlt-original-topic': origin.topic,
+              'kafka_dlt-original-partition': String(origin.partition),
+              'kafka_dlt-original-offset': origin.offset,
+              'kafka_dlt-exception-message': reason,
+            },
           },
-        },
-      ],
-    });
+        ],
+      });
+    } catch (error) {
+      metrics?.recordKafkaPublish(topic, false);
+      throw error;
+    }
+
+    metrics?.recordKafkaPublish(topic, true);
   }
 }

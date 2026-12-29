@@ -130,6 +130,29 @@ describe('configs/ files', () => {
   );
 
   it.each(['local', 'dev', 'prod'])(
+    'routes staff auth and opens only POST /staff-auth in gateway-%s',
+    async (profile) => {
+      const config: unknown = yaml.load(
+        await readFile(join(configsDir, `gateway-${profile}.yml`), 'utf-8'),
+      );
+      if (!isPlainObject(config) || !Array.isArray(config.publicPaths)) {
+        throw new Error('Expected Gateway config with publicPaths');
+      }
+
+      expect(config.routing).toMatchObject({
+        prefixes: { '/staff-auth': 'expo-user-server' },
+      });
+      // 메서드 없는 접두사 항목은 하위 경로 전체를 열므로 함께 걸러 비교한다
+      expect(
+        config.publicPaths.filter(
+          (entry: unknown) =>
+            typeof entry === 'string' && entry.includes('/staff-auth'),
+        ),
+      ).toEqual(['POST /staff-auth']);
+    },
+  );
+
+  it.each(['local', 'dev', 'prod'])(
     'keeps the per-IP participant code budget within the Notification SMS caps in %s',
     async (profile) => {
       const gateway: unknown = yaml.load(

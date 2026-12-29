@@ -1,0 +1,20 @@
+# Tempo data source (tempo/README.md). Copy into Grafana's provisioning/datasources/ and restart Grafana.
+# Before you copy: set tracesToLogsV2.datasourceUid to the uid of the existing Loki data source (GET /api/datasources).
+# `$$` stops Grafana from reading `${...}` as an environment variable.
+apiVersion: 1
+
+datasources:
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-1m"
+        spanEndTimeShift: "1m"
+        customQuery: true
+        # Every service writes the trace id to the JSON log key `traceId`. `level` is a Loki stream label (the digest query uses it).
+        query: '{level=~".+"} |= "$${__trace.traceId}" | json traceId="traceId" | traceId="$${__trace.traceId}"'

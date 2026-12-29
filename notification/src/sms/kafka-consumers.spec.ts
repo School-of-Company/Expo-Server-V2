@@ -1,5 +1,6 @@
 import { EachMessageHandler } from 'kafkajs';
 import { createAppConfig } from '../../test/fixtures/app-config.fixture';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import { ParticipantRegisteredConsumer } from './participant-registered.consumer';
 import { QrSmsService } from './qr-sms.service';
 import { SmsEventGuard } from './sms-event.guard';
@@ -60,6 +61,7 @@ describe('ParticipantRegisteredConsumer', () => {
       config,
       guard as unknown as SmsEventGuard,
       qrSms as unknown as QrSmsService,
+      new MetricsProvider(config),
     ).onApplicationBootstrap();
 
     expect(kafka.consumer).toHaveBeenCalledWith({
@@ -86,6 +88,7 @@ describe('ParticipantRegisteredConsumer', () => {
       config,
       guard as unknown as SmsEventGuard,
       qrSms as unknown as QrSmsService,
+      new MetricsProvider(config),
     ).onApplicationBootstrap();
 
     await emit({ ...event, phoneNumber: 'bad' });

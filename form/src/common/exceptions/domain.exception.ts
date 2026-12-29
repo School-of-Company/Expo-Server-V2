@@ -5,8 +5,8 @@ import { ErrorCode } from './error-code.enum.js';
  * 비즈니스 규칙 위반을 나타내는 예외.
  *
  * 응답 바디를 문자열이 아니라 `{ code, message }` 객체로 들고 있는 게 중요하다 —
- * `dicoshot-nest`가 전역 catch-all 필터로 `exception.getResponse()`를 그대로 내보내기 때문에,
- * 이렇게 해두면 어느 필터가 먼저 잡든(우리 필터든, Dicoshot이든, Nest 기본이든) 같은 형식이 나간다.
+ * 전역 catch-all 필터(`UnhandledExceptionFilter`, Nest 기본 필터)가 `exception.getResponse()`를 그대로 내보내기 때문에,
+ * 이렇게 해두면 어느 필터가 먼저 잡든(우리 필터든, catch-all 필터든) 같은 형식이 나간다.
  */
 export class DomainException extends HttpException {
   constructor(
@@ -319,6 +319,24 @@ export class ExternalServiceUnavailableException extends DomainException {
       '잠시 후 다시 시도해 주세요.',
       HttpStatus.SERVICE_UNAVAILABLE,
     );
+  }
+}
+
+/**
+ * 이 서비스의 DB가 일시적으로 답하지 못했을 때(연결 끊김, 풀 대기 초과, 쿼리 시간 제한 초과 등).
+ *
+ * `EXTERNAL_SERVICE_UNAVAILABLE`과 따로 두는 이유: 그 코드는 다른 서비스의 장애라 Discord 알림에서 제외하지만, 이
+ * 오류는 이 서비스가 살펴야 하므로 계속 알린다. 커밋 중에 연결이 끊기면 쓰기가 이미 반영됐을 수도 있다.
+ */
+export class TemporarilyUnavailableException extends DomainException {
+  constructor(cause: Error) {
+    super(
+      ErrorCode.TEMPORARILY_UNAVAILABLE,
+      '일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+    // 알림에 원본 스택이 실려야 무엇이 어디서 실패했는지 보인다. 응답 바디에는 실리지 않는다.
+    this.stack = cause.stack;
   }
 }
 

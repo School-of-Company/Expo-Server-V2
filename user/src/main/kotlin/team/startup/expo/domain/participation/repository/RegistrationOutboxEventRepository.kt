@@ -35,14 +35,14 @@ interface RegistrationOutboxEventRepository : JpaRepository<RegistrationOutboxEv
     ): List<RegistrationOutboxEvent>
 
     /**
-     * 발행 결과를 남기고 점유를 푼다. 점유 기한이 [claimedUntil]인 행만 바꾸므로, 그사이 박람회 삭제로 지워졌거나 기한이 지나
-     * 다른 릴레이가 가져간 행은 건드리지 않는다(지운 행을 되살리지 않는다).
+     * 발행하지 못한 이벤트의 결과를 남기고 점유를 푼다. 점유 기한이 [claimedUntil]인 행만 바꾸므로, 그사이 박람회 삭제로
+     * 지워졌거나 기한이 지나 다른 릴레이가 가져간 행은 건드리지 않는다(지운 행을 되살리지 않는다).
      */
     @Modifying
     @Query(
         """
         UPDATE RegistrationOutboxEvent e
-        SET e.publishedAt = :publishedAt, e.attempts = :attempts, e.lastError = :lastError, e.quarantinedAt = :quarantinedAt,
+        SET e.attempts = :attempts, e.lastError = :lastError, e.quarantinedAt = :quarantinedAt,
             e.claimedUntil = NULL
         WHERE e.id = :id AND e.claimedUntil = :claimedUntil
         """,
@@ -50,9 +50,23 @@ interface RegistrationOutboxEventRepository : JpaRepository<RegistrationOutboxEv
     fun release(
         @Param("id") id: Long,
         @Param("claimedUntil") claimedUntil: LocalDateTime,
-        @Param("publishedAt") publishedAt: LocalDateTime?,
         @Param("attempts") attempts: Int,
         @Param("lastError") lastError: String?,
         @Param("quarantinedAt") quarantinedAt: LocalDateTime?,
+    ): Int
+
+    /** 발행한 이벤트를 한 번에 발행 완료로 표시하고 점유를 푼다. [release]처럼 점유 기한이 같은 행만 바꾼다. */
+    @Modifying
+    @Query(
+        """
+        UPDATE RegistrationOutboxEvent e
+        SET e.publishedAt = :publishedAt, e.claimedUntil = NULL
+        WHERE e.id IN :ids AND e.claimedUntil = :claimedUntil
+        """,
+    )
+    fun releasePublished(
+        @Param("ids") ids: Collection<Long>,
+        @Param("claimedUntil") claimedUntil: LocalDateTime,
+        @Param("publishedAt") publishedAt: LocalDateTime,
     ): Int
 }

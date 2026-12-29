@@ -3,7 +3,6 @@ package team.startup.expo.domain.participation.service.impl
 import org.springframework.data.domain.PageRequest
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 import team.startup.expo.domain.participation.presentation.dto.request.GetParticipantReqDto
 import team.startup.expo.domain.participation.presentation.dto.response.GetParticipantResDto
 import team.startup.expo.domain.participation.presentation.dto.response.ParticipantPageInfoResDto
@@ -29,8 +28,9 @@ class GetParticipantsServiceImpl(
      * 회차는 404이다. 회차 연결은 V19 이후 입장부터 남으므로 그 전 입장은 회차 목록에 나오지 않는다.
      *
      * `withoutSession=true`면 그 날짜에 회차 없이 입장한 참가자만 보여 준다. `sessionId`와 함께 주면 400이다.
+     *
+     * Expo 호출이 끝날 때까지 DB 커넥션을 쥐지 않도록 트랜잭션을 열지 않는다(#25). 커넥션은 아래 목록 조회 동안만 쓴다.
      */
-    @Transactional(readOnly = true)
     override fun execute(
         expoId: String,
         reqDto: GetParticipantReqDto,

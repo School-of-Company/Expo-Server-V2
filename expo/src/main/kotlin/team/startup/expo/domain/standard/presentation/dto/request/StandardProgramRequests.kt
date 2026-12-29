@@ -9,6 +9,8 @@ import org.hibernate.validator.constraints.CodePointLength
 import team.startup.expo.domain.expo.presentation.dto.request.NOTICE_PLACE_MAX_LENGTH
 import team.startup.expo.domain.expo.presentation.dto.request.PROGRAM_TITLE_MAX_LENGTH
 import team.startup.expo.domain.expo.presentation.dto.request.ProgramPolicyRequest
+import team.startup.expo.domain.program.presentation.dto.request.ProgramInput
+import team.startup.expo.domain.program.presentation.dto.request.ProgramRequest
 import java.time.LocalDateTime
 
 data class AddStandardProgramRequest(
@@ -36,7 +38,9 @@ data class AddStandardProgramRequest(
         example = "1",
     )
     val categoryId: Long? = null,
-)
+) : ProgramRequest {
+    override fun toInput() = ProgramInput(null, title, startedAt, endedAt, null, policy, place, categoryId)
+}
 
 data class UpdateStandardProgramRequest(
     @field:Schema(description = "식별자", example = "1")
@@ -68,7 +72,9 @@ data class UpdateStandardProgramRequest(
         example = "1",
     )
     val categoryId: Long? = null,
-)
+) : ProgramRequest {
+    override fun toInput() = ProgramInput(id, title, startedAt, endedAt, null, policy, place, categoryId, revision)
+}
 
 data class ApplyStandardProgramsRequest(
     @field:NotNull

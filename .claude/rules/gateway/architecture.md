@@ -84,9 +84,11 @@ custom `@nestjs/config` loader (this repo deliberately doesn't depend on `@nestj
   routing table from `GatewayConfigService`, never hardcodes a prefix→app-name mapping.
 - `proxy/upstream-policy.ts`: pure address/port policy compiled once from `upstream` config; the
   only place that decides whether a Eureka-reported instance may receive traffic.
-- `proxy/load-balancer.service.ts`: one `getInstances()` call per request, filter to `UP`, round
-  robin. No retry against a different instance on failure, no caching, no extra health check beyond
-  Eureka's own status — this is a deliberate fail-fast choice (see below), not an oversight.
+- `proxy/load-balancer.service.ts`: filter to `UP`, apply the upstream policy and the quarantine,
+  round robin — all on every request. Only the raw `getInstances()` answer is cached: per app for 2s,
+  with one in-flight lookup shared by concurrent requests. When a lookup fails or takes over 200ms,
+  the last answer is used, up to 30s after the last successful lookup; then it is a 502 as before.
+  A successful answer always replaces the cache, an empty one included (503).
 - `proxy/proxy.controller.ts`: the single catch-all route. Any gateway-owned endpoint (currently
   just `/health`) must be listed in `GATEWAY_OWNED_PATHS` and explicitly fall through via `next()`
   — Nest's controller/module registration order is not something to depend on for this.
@@ -105,8 +107,9 @@ custom `@nestjs/config` loader (this repo deliberately doesn't depend on `@nestj
   measured; it uses `req.originalUrl` (not `req.path`, which depends on where Nest mounts the
   middleware). Client aborts (`close` without a finished response) are recorded as 499.
 - `gateway_upstream_healthy_instances` has a **single writer**, `UpstreamHealthPoller`. The request
-  path (`LoadBalancerService`) only records `gateway_eureka_lookup_*`, and the poller must never
-  touch those — mixing them would distort the per-request lookup cost. A failed poll drops the
+  path (`LoadBalancerService`) only records `gateway_eureka_lookup_*` (real lookups, not
+  cache hits), and the poller must never touch those — mixing them would distort the request-path
+  lookup cost. A failed poll drops the
   series (no stale value), counts `gateway_upstream_poll_failures_total`, and logs.
 - Observability failures never take the gateway down: a metrics server that cannot bind or a
   poller error is logged and ignored. (A malformed `METRICS_*` value is a config error and fails
@@ -120,7 +123,7 @@ custom `@nestjs/config` loader (this repo deliberately doesn't depend on `@nestj
 |---|---|
 | No path prefix matches `routing.prefixes` | 404 — there is no catch-all service |
 | Zero `UP` instances for the resolved Eureka app | 503 (`NoHealthyInstanceError`) |
-| `EurekaService.getInstances()` itself throws | 502 (`EurekaLookupError`) |
+| `EurekaService.getInstances()` itself throws and the last successful lookup is over 30s old (or there is none) | 502 (`EurekaLookupError`) |
 | Instance reachable per Eureka but connection fails at actual proxy time | 502 (`on.error` hook) |
 | Upstream socket idle for 60s after the client body is in (`proxy/upstream-timeout.ts`) | 504 `{ message: 'Gateway Timeout' }`, upstream request destroyed, never retried; if the response already started, both connections are closed instead (recorded as 499) |
 | Client disconnects before the response finishes (including during the Eureka lookup) | upstream request destroyed or never sent (recorded as 499) |
@@ -130,7 +133,8 @@ custom `@nestjs/config` loader (this repo deliberately doesn't depend on `@nestj
 | `cors` set and a POST/PUT/PATCH/DELETE or preflight carries a non-allowed `Origin` | 403 (`cors/cors.middleware.ts`) |
 | Config Server fetch fails at boot (network error, or its own 404/503) | process exits — nothing served |
 
-No retry, backoff, or circuit-breaker anywhere in this table. This mirrors the Config Server's own
+No retry, backoff, or circuit-breaker anywhere in this table, except the bounded stale use of the
+instance list above (#11). This mirrors the Config Server's own
 fail-fast contract (a client either gets a usable answer or fails immediately, never a degraded
 retry loop) — keep new failure modes consistent with this instead of adding resilience patterns
 ad hoc.

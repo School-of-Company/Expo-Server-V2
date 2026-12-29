@@ -19,9 +19,11 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.repository.ExpoRepository
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.standardProgram
 import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
@@ -55,7 +57,9 @@ class StandardApiPostgresHttpTests {
     private lateinit var expos: ExpoRepository
 
     @Autowired
-    private lateinit var standards: StandardProgramRepository
+    private lateinit var programRepository: ProgramRepository
+
+    private val standards by lazy { TypedProgramRepository(programRepository, ProgramType.STANDARD) }
 
     private val http = HttpClient.newHttpClient()
     private val expoId = "standard-contract-expo"
@@ -73,7 +77,9 @@ class StandardApiPostgresHttpTests {
         userResolveBody = """{"participantId":42}"""
         userNamesBody = """[{"participantId":42,"name":"홍길동"}]"""
         applicationListBody = "[]"
-        jdbc.execute("TRUNCATE TABLE tb_expo_image, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE")
+        jdbc.execute(
+            "TRUNCATE TABLE tb_expo_image, tb_training_program_id_map, tb_program, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE",
+        )
         expos.save(Expo(expoId, "박람회", "설명", "2026-09-24", "2026-09-25", "서울", null, "127", "37", 0, 0))
     }
 
@@ -124,7 +130,7 @@ class StandardApiPostgresHttpTests {
 
         val current = standards.findById(1).orElseThrow()
         standards.saveAndFlush(
-            StandardProgram(
+            standardProgram(
                 1,
                 "일반\t과정",
                 current.startedAt,

@@ -80,6 +80,69 @@ class PreregisterCompanionHttpTests {
         userReject.set(0)
         target.set(null)
         occupationOpenAt.set(null)
+        participantTypes.set(null)
+    }
+
+    @Test
+    fun `an added participant type registers the representative and companions and is added as a companion`() {
+        participantTypes.set(200 to types(ParticipantTypeFixtures.codes + "바이어"))
+        capacity.set(5)
+        target.set(1 to 4)
+        val registered = register(PHONE, "first", occupation = "바이어", companionOccupation = "바이어")
+        assertEquals(201, registered.status, registered.contentAsString)
+        val response = add(representativeItem()["applicationId"].asString(), companion("second", "바이어"))
+        assertEquals(201, response.status, response.contentAsString)
+        assertEquals(
+            listOf("42:OTHER", "43:OTHER", "44:OTHER"),
+            jdbc.query("SELECT participant_id, seat_category FROM tb_preregister_application ORDER BY id") { rs, _ ->
+                "${rs.getLong(1)}:${rs.getString(2)}"
+            },
+        )
+    }
+
+    @Test
+    fun `an occupation outside the participant types is rejected with 400 before a reservation`() {
+        val rejected = register(PHONE, "first", companionOccupation = "바이어")
+        assertEquals(400, rejected.status, rejected.contentAsString)
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM tb_preregister_reservation", Int::class.java))
+        assertEquals(201, register(PHONE, "first").status)
+        val reservations = jdbc.queryForObject("SELECT count(*) FROM tb_preregister_reservation", Int::class.java)
+        val added = add(representativeItem()["applicationId"].asString(), companion("second", "바이어"))
+        assertEquals(400, added.status, added.contentAsString)
+        assertEquals("ANSWER_INVALID", mapper.readTree(added.contentAsString)["code"].asString())
+        assertEquals(reservations, jdbc.queryForObject("SELECT count(*) FROM tb_preregister_reservation", Int::class.java))
+    }
+
+    @Test
+    fun `participant type lookup failure is 503 and holds no seat`() {
+        participantTypes.set(503 to "{}")
+        assertEquals(503, register(PHONE, "first").status)
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM tb_preregister_reservation", Int::class.java))
+    }
+
+    @Test
+    fun `an empty participant type list or a type without code is 502`() {
+        for (body in listOf("[]", """[{"name":"GENERAL","defaultType":true}]""")) {
+            participantTypes.set(200 to body)
+            assertEquals(502, register(PHONE, "first").status, body)
+        }
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM tb_preregister_reservation", Int::class.java))
+    }
+
+    @Test
+    fun `a companion addition replays the same key after its participant type is removed`() {
+        participantTypes.set(200 to types(ParticipantTypeFixtures.codes + "바이어"))
+        assertEquals(201, register(PHONE, null).status)
+        val id = representativeItem()["applicationId"].asString()
+        val created = add(id, companion("second", "바이어"), key = "before-removal")
+        assertEquals(201, created.status, created.contentAsString)
+        val sent = userRequests.size
+        participantTypes.set(null)
+        val replay = add(id, companion("second", "바이어"), key = "before-removal")
+        assertEquals(201, replay.status, replay.contentAsString)
+        assertEquals(mapper.readTree(created.contentAsString), mapper.readTree(replay.contentAsString))
+        assertEquals(sent, userRequests.size)
+        assertEquals(400, add(id, companion("third", "바이어"), key = "after-removal").status)
     }
 
     @Test
@@ -711,9 +774,11 @@ class PreregisterCompanionHttpTests {
         name: String = "person",
         occupation: String = "GENERAL",
         school: String? = null,
+        companionOccupation: String = "GENERAL",
     ): MockHttpServletResponse {
         sessions[session] = phone
-        val companions = (listOfNotNull(companion) + companions).map { companion(it) } + teachers.map { companion(it, "TEACHER") }
+        val companions =
+            (listOfNotNull(companion) + companions).map { companion(it, companionOccupation) } + teachers.map { companion(it, "TEACHER") }
         val body =
             mapper.writeValueAsString(
                 mapOf(
@@ -801,6 +866,11 @@ class PreregisterCompanionHttpTests {
 
         // #209 교원·예비교사 외 유형 오픈 시각. null이면 폼 응답에 싣지 않는다.
         private val occupationOpenAt = AtomicReference<String?>()
+
+        // User 참가자 유형 응답(상태, 본문). null이면 기본 유형 9개다.
+        private val participantTypes = AtomicReference<Pair<Int, String>?>()
+
+        private fun types(codes: Set<String>) = codes.joinToString(prefix = "[", postfix = "]") { """{"code":"$it","name":"$it"}""" }
 
         @Volatile private var closed = false
         private val sessions = ConcurrentHashMap<String, String>()
@@ -947,6 +1017,10 @@ class PreregisterCompanionHttpTests {
 
                             path == "/internal/standard-participants" -> {
                                 saveParticipants(json.readTree(requestBody))
+                            }
+
+                            path.startsWith(ParticipantTypeFixtures.PATH) -> {
+                                participantTypes.get() ?: (200 to ParticipantTypeFixtures.json())
                             }
 
                             path.contains("/preregister-sessions/") -> {

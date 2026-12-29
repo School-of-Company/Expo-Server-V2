@@ -2,6 +2,7 @@ package team.startup.expo.domain.training
 
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.KafkaConsumer
@@ -35,10 +36,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.service.DeleteExpoService
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.domain.training.presentation.dto.request.ApplyTrainingProgramsRequest
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
 import team.startup.expo.domain.training.service.HoldReason
 import team.startup.expo.domain.training.service.PublishTrainingSmsService
 import team.startup.expo.domain.training.service.RecoverTrainingOperationsService
@@ -53,9 +54,12 @@ import team.startup.expo.domain.training.service.impl.ApplyTrainingProgramListSe
 import team.startup.expo.domain.training.service.impl.PublishTrainingSmsServiceImpl
 import team.startup.expo.domain.training.service.impl.RecoverTrainingOperationsServiceImpl
 import team.startup.expo.global.exception.ExpectedException
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import team.startup.expo.global.kafka.OutboxKafkaConfig
 import team.startup.expo.support.TestJwt
 import team.startup.expo.support.TrainingApplicationStub
+import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.trainingProgram
 import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
@@ -114,6 +118,8 @@ class TrainingSmsIntegrationTests {
     @Autowired
     private lateinit var dependencies: TrainingDependenciesClient
 
+    private val kafkaPublishMetrics = KafkaPublishMetrics(SimpleMeterRegistry())
+
     @Autowired
     private lateinit var expos: ExpoRepository
 
@@ -121,7 +127,9 @@ class TrainingSmsIntegrationTests {
     private lateinit var features: team.startup.expo.domain.expo.service.ExpoFeatureSupport
 
     @Autowired
-    private lateinit var programs: TrainingProgramRepository
+    private lateinit var programRepository: ProgramRepository
+
+    private val programs by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
 
     @Autowired
     private lateinit var applicationSms: TrainingApplicationSmsService
@@ -160,7 +168,7 @@ class TrainingSmsIntegrationTests {
             )
         listOf("2026-09-24T09:00", "2026-09-25T09:00").forEach { start ->
             programs.saveAndFlush(
-                TrainingProgram(
+                trainingProgram(
                     title = "연수",
                     startedAt = start,
                     endedAt = start.replace("09:00", "10:00"),
@@ -481,7 +489,8 @@ class TrainingSmsIntegrationTests {
         consumer().use { consumer ->
             jdbc.update("UPDATE tb_training_sms_outbox SET next_attempt_at = CURRENT_TIMESTAMP")
             val kafka = OutboxKafkaConfig().outboxKafkaTemplate(producers)
-            val restarted = PublishTrainingSmsServiceImpl(outbox, kafka, dependencies, mapper, 20, contractVerified = true)
+            val restarted =
+                PublishTrainingSmsServiceImpl(outbox, kafka, kafkaPublishMetrics, dependencies, mapper, 20, contractVerified = true)
             try {
                 restarted.execute()
             } finally {
@@ -683,7 +692,8 @@ class TrainingSmsIntegrationTests {
                     .feignClient<team.startup.expo.global.client.PublicFormClient>(""),
                 breakers,
             )
-        val service = ApplyTrainingProgramListServiceImpl(expos, policies, features, programs, missing, applicationSms, dbTransactions)
+        val service =
+            ApplyTrainingProgramListServiceImpl(expos, policies, features, programRepository, missing, applicationSms, dbTransactions)
         val error = assertThrows(ExpectedException::class.java) { service.execute(ApplyTrainingProgramsRequest("training-1", listOf(1))) }
         error.status shouldBe HttpStatus.SERVICE_UNAVAILABLE
         count() shouldBe 0L
@@ -985,7 +995,7 @@ class TrainingSmsIntegrationTests {
         val kafka = OutboxKafkaConfig().outboxKafkaTemplate(producers)
         try {
             assertThrows(IllegalArgumentException::class.java) {
-                PublishTrainingSmsServiceImpl(outbox, kafka, dependencies, mapper, 20, contractVerified = false)
+                PublishTrainingSmsServiceImpl(outbox, kafka, kafkaPublishMetrics, dependencies, mapper, 20, contractVerified = false)
             }
         } finally {
             kafka.destroy()

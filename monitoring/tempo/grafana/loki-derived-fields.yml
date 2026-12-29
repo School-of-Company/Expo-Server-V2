@@ -1,0 +1,11 @@
+# Not a provisioning file. Merge `derivedFields` into `jsonData` of the existing Loki data source (tempo/README.md).
+# Do not add a Loki entry that holds only these keys: provisioning replaces the whole data source and drops its url.
+# `$$` stops Grafana from reading `${...}` as an environment variable. In the UI, type `${__value.raw}`.
+jsonData:
+  derivedFields:
+    - name: traceId
+      # Spring (LogstashEncoder) and Nest (JSON.stringify) both write "traceId":"<32 hex>".
+      matcherRegex: '"traceId":\s*"(\w+)"'
+      datasourceUid: tempo
+      url: "$${__value.raw}"
+      urlDisplayLabel: Tempo에서 trace 보기

@@ -45,7 +45,7 @@ class RegisterFieldVisitServiceImpl(
         }
         request.newParticipants.forEach {
             FieldVisitAnswers.assemble(null, it, mapper)
-            if (it.occupation !in CompanionAnswers.occupations || it.region !in CompanionAnswers.regions ||
+            if (it.occupation.length > CompanionAnswers.MAX_OCCUPATION_LENGTH || it.region !in CompanionAnswers.regions ||
                 (it.occupation in setOf("TEACHER", "PRE_SERVICE_TEACHER") && it.school.isNullOrBlank())
             ) {
                 throw RegistrationRequestRejectedException("신규 참가자의 직업·지역·학교 답변을 확인해 주세요.", "ANSWER_INVALID")
@@ -91,6 +91,11 @@ class RegisterFieldVisitServiceImpl(
                 if (request.newParticipants.isEmpty() || requests.exists(command.expoId, command.requestId)) {
                     null
                 } else {
+                    // #87: 신규 참가자 직업은 박람회의 참가자 유형이어야 한다. 같은 키 재시도는 폼 검증처럼 다시 보지 않는다.
+                    val participantTypes = gateway.participantTypes(command.expoId.toString())
+                    if (request.newParticipants.any { it.occupation !in participantTypes }) {
+                        throw RegistrationRequestRejectedException("신규 참가자의 직업·지역·학교 답변을 확인해 주세요.", "ANSWER_INVALID")
+                    }
                     // #333: 요청 저장과 User 생성 전에 제출 당시 FIELD 폼으로 답변을 검증한다. 같은 키 재시도는 처음 snapshot을 쓴다.
                     gateway.form(command.expoId.toString(), "STANDARD", "FIELD", false).also { form ->
                         request.newParticipants.forEach { FieldVisitAnswers.assemble(form, it, mapper) }

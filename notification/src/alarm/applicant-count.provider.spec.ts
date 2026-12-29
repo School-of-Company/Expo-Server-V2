@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { createAppConfig } from '../../test/fixtures/app-config.fixture';
 import { InternalCallError } from '../common/internal-http';
+import { resetDownstreamGuards } from '../common/resilience';
 import { AppConfig } from '../config/app-config';
 import type { ExpoProjectionStore } from '../expo-projection/expo-projection.store';
 import { ExpoReadProvider } from '../expo-projection/expo-read.provider';
@@ -48,8 +50,38 @@ describe('ApplicantCountProvider', () => {
   const provider = create(withApplication());
   const urls = () => fetchSpy.mock.calls.map(([url]) => url as string);
 
-  afterEach(() => fetchSpy.mockReset());
-  afterAll(() => fetchSpy.mockRestore());
+  const loggerError = jest
+    .spyOn(Logger.prototype, 'error')
+    .mockImplementation(() => undefined);
+
+  afterEach(() => {
+    fetchSpy.mockReset();
+    loggerError.mockClear();
+    resetDownstreamGuards();
+  });
+  afterAll(() => {
+    fetchSpy.mockRestore();
+    loggerError.mockRestore();
+  });
+
+  /** 박람회 목록과 빈 회차 이름을 응답하고, 인원 집계는 `summaryOf`가 정한다. */
+  const mockExpos = (
+    ids: string[],
+    summaryOf: (expoId: string) => Promise<Response>,
+    sessionsOf: () => Promise<Response> = () => Promise.resolve(json([])),
+  ) =>
+    fetchSpy.mockImplementation((input) => {
+      const url = input as string;
+      if (url.includes('/internal/expo?'))
+        return Promise.resolve(
+          json({
+            content: ids.map((expoId) => ({ expoId, title: `${expoId} 제목` })),
+            hasNext: false,
+          }),
+        );
+      if (url.endsWith('/preregister-sessions')) return sessionsOf();
+      return summaryOf(url.split('/')[5]);
+    });
 
   it('박람회마다 Application 확정·대기 인원과 Expo 회차 이름을 붙인다 (취소 제외)', async () => {
     fetchSpy.mockImplementation((input) => {
@@ -68,19 +100,22 @@ describe('ApplicantCountProvider', () => {
       return Promise.resolve(json(summary('a')));
     });
 
-    await expect(provider.findAll()).resolves.toEqual([
-      {
-        expoId: 'a',
-        title: 'A',
-        confirmed: 4,
-        waiting: 2,
-        sessions: [
-          { title: '10/31 오전', confirmed: 3 },
-          { title: '10/31 오후', confirmed: 2 },
-          { title: '회차 9', confirmed: 0 },
-        ],
-      },
-    ]);
+    await expect(provider.findAll()).resolves.toEqual({
+      counts: [
+        {
+          expoId: 'a',
+          title: 'A',
+          confirmed: 4,
+          waiting: 2,
+          sessions: [
+            { title: '10/31 오전', confirmed: 3 },
+            { title: '10/31 오후', confirmed: 2 },
+            { title: '회차 9', confirmed: 0 },
+          ],
+        },
+      ],
+      failed: [],
+    });
     expect(urls().sort()).toEqual([
       'http://app.test/internal/expos/a/preregistrations/summary',
       'http://expo.test/internal/expo/a/preregister-sessions',
@@ -105,19 +140,62 @@ describe('ApplicantCountProvider', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('Application 응답의 expoId가 요청과 다르면 다른 박람회 인원으로 보고 실패한다', async () => {
-    fetchSpy.mockImplementation((input) => {
-      const url = input as string;
-      if (url.includes('/internal/expo?'))
-        return Promise.resolve(
-          json({ content: [{ expoId: 'a', title: 'A' }], hasNext: false }),
-        );
-      if (url.endsWith('/preregister-sessions'))
-        return Promise.resolve(json([]));
-      return Promise.resolve(json(summary('b')));
-    });
+  it('Application 응답의 expoId가 요청과 다르면 다른 박람회 인원으로 보고 그 박람회를 실패로 돌려준다', async () => {
+    mockExpos(['a'], () => Promise.resolve(json(summary('b'))));
 
-    await expect(provider.findAll()).rejects.toBeInstanceOf(InternalCallError);
+    await expect(provider.findAll()).resolves.toEqual({
+      counts: [],
+      failed: [{ expoId: 'a', title: 'a 제목' }],
+    });
+  });
+
+  it('한 박람회 조회가 실패해도 나머지 인원을 목록 순서대로 돌려주고, 실패한 박람회 id와 이유를 로그에 남긴다', async () => {
+    mockExpos(['a', 'b', 'c'], (expoId) =>
+      Promise.resolve(
+        expoId === 'b'
+          ? ({ ok: false, status: 404 } as Response)
+          : json(summary(expoId)),
+      ),
+    );
+
+    const { counts, failed } = await provider.findAll();
+
+    expect(counts.map(({ expoId }) => expoId)).toEqual(['a', 'c']);
+    expect(failed).toEqual([{ expoId: 'b', title: 'b 제목' }]);
+    expect(loggerError.mock.calls).toEqual([
+      [
+        '박람회 등록 인원 조회 실패(b): application responded 404',
+        expect.any(String),
+      ],
+    ]);
+  });
+
+  it('일부가 실패해도 진행 중인 하위 호출은 5개를 넘지 않는다', async () => {
+    let active = 0;
+    let peak = 0;
+    const track = async (response: Response) => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      active -= 1;
+      return response;
+    };
+    const ids = Array.from({ length: 23 }, (_, index) => `expo-${index}`);
+    mockExpos(
+      ids,
+      (expoId) =>
+        track(
+          expoId.endsWith('3')
+            ? ({ ok: false, status: 404 } as Response)
+            : json(summary(expoId)),
+        ),
+      () => track(json([])),
+    );
+
+    const { counts, failed } = await provider.findAll();
+
+    expect(peak).toBe(5);
+    expect(counts).toHaveLength(21);
+    expect(failed.map(({ expoId }) => expoId)).toEqual(['expo-3', 'expo-13']);
   });
 
   it('hasNext가 끝나지 않으면 무한히 돌지 않고 실패한다', async () => {

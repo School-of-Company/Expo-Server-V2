@@ -18,7 +18,6 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory
 import org.springframework.kafka.core.DefaultKafkaProducerFactory
 import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.kafka.listener.ContainerProperties
-import org.springframework.kafka.listener.DeadLetterPublishingRecoverer
 import org.springframework.kafka.listener.DefaultErrorHandler
 import org.springframework.kafka.listener.RetryListener
 import org.springframework.kafka.support.ExceptionMatcher
@@ -65,9 +64,12 @@ class ExpoProjectionKafkaConfig(
     @Bean
     fun expoProjectionContainerFactory(
         expoProjectionDltTemplate: KafkaTemplate<String, String>,
+        kafkaPublishMetrics: KafkaPublishMetrics,
     ): ConcurrentKafkaListenerContainerFactory<String, String> {
         val recoverer =
-            DeadLetterPublishingRecoverer(expoProjectionDltTemplate) { record, _ -> TopicPartition(record.topic() + ".dlt", -1) }
+            kafkaPublishMetrics.deadLetterRecoverer(expoProjectionDltTemplate) { record, _ ->
+                TopicPartition(record.topic() + ".dlt", -1)
+            }
         recoverer.setFailIfSendResultIsError(true)
         val backOff =
             ExponentialBackOff(1_000L, 2.0).apply {

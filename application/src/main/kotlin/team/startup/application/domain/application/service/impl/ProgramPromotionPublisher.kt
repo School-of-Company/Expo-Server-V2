@@ -31,6 +31,7 @@ class ProgramPromotionKafkaConfig {
 class ProgramPromotionPublisher(
     private val repository: ProgramPromotionRepository,
     @Qualifier("promotionProducer") private val producer: KafkaTemplate<String, String>,
+    private val kafkaPublishMetrics: KafkaPublishMetrics,
     private val mapper: ObjectMapper,
     private val policy: ProgramPromotionPolicy,
 ) {
@@ -43,9 +44,8 @@ class ProgramPromotionPublisher(
             try {
                 repository.publish(eventId, cutoff) { event ->
                     require(event.participantId in 1..9007199254740991 && event.programId in 1..9007199254740991)
-                    producer
-                        .send("application.program-session.promoted", eventId.toString(), mapper.writeValueAsString(event))
-                        .get(35, TimeUnit.SECONDS)
+                    val value = mapper.writeValueAsString(event)
+                    kafkaPublishMetrics.record(TOPIC) { producer.send(TOPIC, eventId.toString(), value).get(35, TimeUnit.SECONDS) }
                 }
             } catch (exception: Exception) {
                 if (exception is InterruptedException || exception.cause is InterruptedException) {
@@ -55,5 +55,9 @@ class ProgramPromotionPublisher(
                 log.warn("Program promotion publish deferred: {} ({})", eventId, exception.javaClass.simpleName)
             }
         }
+    }
+
+    private companion object {
+        const val TOPIC = "application.program-session.promoted"
     }
 }

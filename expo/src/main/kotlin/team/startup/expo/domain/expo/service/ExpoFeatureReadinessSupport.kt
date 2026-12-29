@@ -11,9 +11,8 @@ import team.startup.expo.domain.expo.presentation.dto.response.ExpoProgramReadin
 import team.startup.expo.domain.expo.presentation.dto.response.ExpoProgramSessionReadinessResponse
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramDefinition
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramRecruitmentPhase
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import tools.jackson.databind.JsonNode
 import java.time.Clock
 import java.time.Instant
@@ -24,16 +23,13 @@ import java.time.Instant
 // - 설문(SURVEY·SURVEY_LOTTERY, #302): Form POST /internal/surveys/summaries의 설문 존재·lotteryEnabled·lotteryNumbersConfigured.
 @Component
 class ExpoFeatureReadinessSupport(
-    private val standards: StandardProgramRepository,
-    private val trainings: TrainingProgramRepository,
+    private val programs: ProgramRepository,
     private val policies: ProgramPolicySupport,
     private val client: ProgramPolicyClient,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     // 트랜잭션 안에서 부른다. 로컬 DB만 읽는다.
-    fun definitions(expoId: String): List<ProgramDefinition> =
-        standards.findByExpoIdOrderByIdAsc(expoId).map(policies::definition) +
-            trainings.findByExpoIdOrderByIdAsc(expoId).map(policies::definition)
+    fun definitions(expoId: String): List<ProgramDefinition> = programs.findByExpoIdOrderByTypeAscIdAsc(expoId).map(policies::definition)
 
     // 트랜잭션 밖에서 부른다. 조회가 실패해도 예외를 던지지 않고 UNKNOWN으로 답한다.
     fun attach(
@@ -219,7 +215,7 @@ class ExpoFeatureReadinessSupport(
 
     private companion object {
         val logger = LoggerFactory.getLogger(ExpoFeatureReadinessSupport::class.java)
-        val PROGRAM_FEATURES = mapOf("STANDARD_PROGRAM" to ProgramType.STANDARD, "TRAINING_PROGRAM" to ProgramType.TRAINING)
+        val PROGRAM_FEATURES = ProgramType.entries.associateBy { it.featureKey }
         val SURVEY_LOOKUP_FAILED = ExpoFeatureReadinessReason("LOOKUP_FAILED", "Form에서 설문·추첨 준비 정보를 확인하지 못했습니다.")
         val NO_SURVEY = ExpoFeatureReadinessReason("NO_SURVEY", "만족도 조사 설문이 없습니다.")
         val LOTTERY_NOT_STARTED = ExpoFeatureReadinessReason("LOTTERY_NOT_STARTED", "설문의 추첨 운영이 시작되지 않았습니다.")

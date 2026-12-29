@@ -1,6 +1,7 @@
 package team.startup.expo.internal
 
 import io.kotest.matchers.shouldBe
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.AfterEach
@@ -15,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import team.startup.expo.domain.participation.repository.RegistrationOutboxEventRepository
 import team.startup.expo.domain.participation.service.PurgeExpoDataService
 import team.startup.expo.domain.participation.service.RegistrationOutboxPublisher
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import team.startup.expo.global.kafka.RegistrationEventProperties
 import team.startup.expo.support.IntegrationTestSupport
 import tools.jackson.databind.json.JsonMapper
@@ -47,7 +49,16 @@ class RegistrationOutboxLeaseTests : IntegrationTestSupport() {
 
     private val kafkaTemplate = mockk<KafkaTemplate<String, String>>()
 
-    private val publisher by lazy { RegistrationOutboxPublisher(repository, kafkaTemplate, jsonMapper, properties, transactionTemplate) }
+    private val publisher by lazy {
+        RegistrationOutboxPublisher(
+            repository,
+            kafkaTemplate,
+            KafkaPublishMetrics(SimpleMeterRegistry()),
+            jsonMapper,
+            properties,
+            transactionTemplate,
+        )
+    }
 
     private val executor = Executors.newCachedThreadPool()
 

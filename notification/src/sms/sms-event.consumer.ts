@@ -3,6 +3,7 @@ import { Kafka } from 'kafkajs';
 import { AppConfig } from '../config/app-config';
 import { APP_CONFIG } from '../config/app-config.constants';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import { SmsEvent, smsEventSchema } from './sms-event.schema';
 import { SmsEventGuard } from './sms-event.guard';
 import { SmsEventService } from './sms-event.service';
@@ -19,8 +20,9 @@ export class SmsEventConsumer extends SmsKafkaConsumer<SmsEvent> {
     @Inject(APP_CONFIG) config: AppConfig,
     guard: SmsEventGuard,
     private readonly smsEventService: SmsEventService,
+    metrics: MetricsProvider,
   ) {
-    super(kafka, config.kafka.smsGroupId, config, guard);
+    super(kafka, config.kafka.smsGroupId, config, guard, metrics);
     this.topic = config.kafka.topics.smsRequested;
   }
 

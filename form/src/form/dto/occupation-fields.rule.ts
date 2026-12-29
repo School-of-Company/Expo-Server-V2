@@ -7,7 +7,10 @@ import {
   triggerValuesOf,
 } from '../../json/field-spec.schema.js';
 import { DynamicFormType } from '../entities/dynamic-form-type.enum.js';
-import { SCHOOL_OCCUPATIONS } from '../../common/enums/occupation.enum.js';
+import {
+  PARTICIPANT_TYPE_MAX_LENGTH,
+  SCHOOL_OCCUPATIONS,
+} from '../../common/enums/occupation.enum.js';
 
 type FieldLike = {
   formType: DynamicFormFieldType;
@@ -20,9 +23,6 @@ type FormLike = {
   participantType: ParticipationType;
   dynamicForm: FieldLike[];
 };
-
-/** 운영자가 박람회마다 더한 참가자 유형 이름의 최대 길이. User 서비스의 유형 저장 길이와 같다. */
-const MAX_CUSTOM_TYPE_LENGTH = 30;
 
 const schoolOccupations: string[] = [...SCHOOL_OCCUPATIONS];
 
@@ -79,7 +79,7 @@ export function checkOccupationFields(
       !hasOccupationKeys(keys)
     ) {
       issue(
-        `직업 필드는 참가자 유형(최대 ${MAX_CUSTOM_TYPE_LENGTH}자)을 선택지 키로 하나 이상 둔 드롭다운이어야 합니다.`,
+        `직업 필드는 참가자 유형(최대 ${PARTICIPANT_TYPE_MAX_LENGTH}자)을 선택지 키로 하나 이상 둔 드롭다운이어야 합니다.`,
         occupationIndex,
       );
     }
@@ -114,7 +114,7 @@ function hasOccupationKeys(keys: string[]): boolean {
     keys.every(
       (key) =>
         key.trim().length > 0 &&
-        key.length <= MAX_CUSTOM_TYPE_LENGTH &&
+        key.length <= PARTICIPANT_TYPE_MAX_LENGTH &&
         !/^\d+$/u.test(key),
     )
   );

@@ -68,10 +68,19 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  // Expo-Monitoring 런북이 이 이름을 본다. 서비스 공통 이름(kafkaPublished)과 같은 곳에서 함께 센다.
   private readonly publishes = new Counter({
     name: 'form_outbox_publish_total',
     help: '아웃박스 건 발행 결과',
     labelNames: ['outbox', 'result'],
+    registers: [this.registry],
+  });
+
+  // 서비스 공통 Kafka 발행 지표. `service` 라벨은 Prometheus가 Eureka 수집 대상에서 붙이므로 넣지 않는다.
+  private readonly kafkaPublished = new Counter({
+    name: 'kafka_events_published_total',
+    help: 'Kafka 발행 결과(토픽별 success·failure)',
+    labelNames: ['topic', 'result'],
     registers: [this.registry],
   });
 
@@ -106,14 +115,38 @@ export class MetricsService {
     }
   }
 
-  recordPublished(outbox: OutboxName, ok: number, failed: number): void {
+  recordPublished(
+    outbox: OutboxName,
+    topic: string,
+    ok: number,
+    failed: number,
+  ): void {
     if (ok > 0) {
       this.publishes.inc({ outbox, result: 'ok' }, ok);
+      this.kafkaPublished.inc({ topic, result: 'success' }, ok);
     }
 
-    if (failed > 0) {
-      this.publishes.inc({ outbox, result: 'error' }, failed);
+    if (failed <= 0) {
+      return;
     }
+
+    this.publishes.inc({ outbox, result: 'error' }, failed);
+    this.kafkaPublished.inc({ topic, result: 'failure' }, failed);
+  }
+
+  /**
+   * 토픽의 success·failure 시계열을 0으로 미리 만든다. 첫 발행 때 1로 생기면 `increase()`가 그 첫 건을 세지 않는다.
+   * 발행하는 쪽이 기동할 때 부른다.
+   */
+  registerKafkaTopic(topic: string): void {
+    for (const result of ['success', 'failure']) {
+      this.kafkaPublished.inc({ topic, result }, 0);
+    }
+  }
+
+  /** 아웃박스 밖에서 보내는 한 건(DLT 등)의 발행 결과를 공통 지표로만 센다. */
+  recordKafkaPublish(topic: string, ok: boolean): void {
+    this.kafkaPublished.inc({ topic, result: ok ? 'success' : 'failure' });
   }
 
   recordConsumerSkipped(reason: 'unparsable' | 'unknown_status'): void {

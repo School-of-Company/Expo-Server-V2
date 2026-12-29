@@ -45,15 +45,21 @@ class GetAdminPreregisterSummaryServiceImpl(
                 .values
                 .groupingBy { it }
                 .eachCount()
-        val waitingByOccupation = waiting.flatMap(::partyOccupations).groupingBy { it }.eachCount()
-        return summary.copy(
-            occupations =
-                (AdminOccupation.entries + null).map {
-                    AdminPreregisterOccupationSummary(it, (confirmed[it] ?: 0).toLong(), (waitingByOccupation[it] ?: 0).toLong())
-                },
-        )
+        val waitingByOccupation = waiting.flatMap { PreregisterSeatCategory.partyOccupations(it, mapper) }.groupingBy { it }.eachCount()
+        return summary.copy(occupations = occupationSummaries(confirmed, waitingByOccupation))
     }
 
-    private fun partyOccupations(registration: ParticipantRegistration): List<AdminOccupation?> =
-        PreregisterSeatCategory.partyOccupations(registration, mapper).map { value -> AdminOccupation.entries.find { it.name == value } }
+    companion object {
+        /** Fixed occupations and null always appear; operator-added participant type codes follow in code order (#89). */
+        fun occupationSummaries(
+            confirmed: Map<String?, Int>,
+            waiting: Map<String?, Int>,
+        ): List<AdminPreregisterOccupationSummary> {
+            val fixed = AdminOccupation.entries.map { it.name } + null
+            val custom = (confirmed.keys + waiting.keys).filterNotNull().filter { it !in fixed }.sorted()
+            return (fixed + custom).map {
+                AdminPreregisterOccupationSummary(it, (confirmed[it] ?: 0).toLong(), (waiting[it] ?: 0).toLong())
+            }
+        }
+    }
 }

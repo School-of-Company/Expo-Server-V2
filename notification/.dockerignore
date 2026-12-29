@@ -1,0 +1,17 @@
+node_modules
+dist
+coverage
+.git
+.github
+.claude
+.env
+.env.*
+*.md
+docs
+test
+load-test
+perf
+report
+monitoring
+Dockerfile
+docker-compose*.yml

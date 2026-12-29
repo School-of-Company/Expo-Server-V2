@@ -1468,6 +1468,10 @@ class PreregisterRegistrationHttpTests {
                                 userStatus.get() to (stored[request.get("requestId").stringValue()] ?: "")
                             }
 
+                            path.startsWith(ParticipantTypeFixtures.PATH) -> {
+                                200 to ParticipantTypeFixtures.json()
+                            }
+
                             !upstreamAvailable -> {
                                 503 to ""
                             }

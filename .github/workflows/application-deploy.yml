@@ -6,6 +6,9 @@ on:
     branches: [main]
     paths:
       - 'application/**'
+      # 이미지 빌드 설정만 바뀐 경우(dependabot의 베이스 이미지 digest 갱신 등)는 지금의 tar 배포에 영향이 없어 다시 배포하지 않는다
+      - '!application/Dockerfile'
+      - '!application/.dockerignore'
   workflow_dispatch:
 
 permissions:

@@ -26,7 +26,7 @@ class GetAdminApplicationsServiceImpl(
     @Transactional(readOnly = true, propagation = Propagation.NOT_SUPPORTED)
     override fun execute(command: AdminApplicationReadCommand): AdminApplicationPage {
         val (expoId, query, includeParticipantDetails) = command
-        val candidates = participants.resolve(expoId, query.q, query.occupation?.name)
+        val candidates = participants.resolve(expoId, query.q, query.occupation)
         val (items, counts) = requireNotNull(reads.execute { repository.query(expoId, query, candidates) })
         val details = if (includeParticipantDetails) participants.details(expoId, items.map { it.participantId }.distinct()) else emptyMap()
         return AdminApplicationPage(

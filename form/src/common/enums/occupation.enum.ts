@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * 참가자의 직업(구분). 폼과 설문이 함께 쓰며, 유저 서비스의 `Occupation`과 값이 같아야 신청이 통과한다.
  *
@@ -34,3 +36,16 @@ export const SCHOOL_OCCUPATIONS: readonly Occupation[] = [
   Occupation.TEACHER,
   Occupation.PRE_SERVICE_TEACHER,
 ];
+
+/** 참가자 유형 코드의 최대 길이. User 서비스의 유형 저장 길이와 같다. */
+export const PARTICIPANT_TYPE_MAX_LENGTH = 30;
+
+/**
+ * 참가자 유형 코드 하나. 기본 유형은 {@link Occupation} 값, 운영자가 박람회마다 더한 유형(바이어 등)은 이름
+ * 그대로다(User 서비스 참가자 유형과 같은 규칙). 박람회 목록에 있는 유형인지는 보지 않는다.
+ */
+export const participantTypeSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(PARTICIPANT_TYPE_MAX_LENGTH);

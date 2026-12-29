@@ -114,7 +114,42 @@ describe('SurveyAnswerService', () => {
     expect(surveyStore.findByExpoAndType).not.toHaveBeenCalled();
   });
 
-  it('세션 확인이 실패하면 설문·응답자를 조회하지 않고 그대로 전파한다', async () => {
+  it.each([
+    ['설문이 없어도', async () => null],
+    [
+      '설문 조회가 먼저 실패해도',
+      async () => {
+        throw new Error('db down');
+      },
+    ],
+  ])('세션 확인이 실패하면 %s 401만 전파한다', async (_, findSurvey) => {
+    surveyStore.findByExpoAndType.mockImplementation(findSurvey);
+    userClient.resolveParticipantSession.mockImplementation(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 5);
+      });
+      throw new ParticipantSessionException();
+    });
+
+    await expect(
+      service.submit(
+        survey.expoId,
+        ParticipationType.TRAINEE,
+        sessionId,
+        submitDto,
+      ),
+    ).rejects.toThrow(ParticipantSessionException);
+    expect(userClient.findParticipant).not.toHaveBeenCalled();
+  });
+
+  it('세션 확인이 실패하면 설문 조회가 끝나기 전에 401을 전파하고, 늦게 온 조회 실패는 버린다', async () => {
+    let failLookup!: (error: Error) => void;
+    surveyStore.findByExpoAndType.mockImplementation(
+      async () =>
+        new Promise<never>((_resolve, reject) => {
+          failLookup = reject;
+        }),
+    );
     userClient.resolveParticipantSession.mockRejectedValue(
       new ParticipantSessionException(),
     );
@@ -127,8 +162,31 @@ describe('SurveyAnswerService', () => {
         submitDto,
       ),
     ).rejects.toThrow(ParticipantSessionException);
-    expect(surveyStore.findByExpoAndType).not.toHaveBeenCalled();
-    expect(userClient.findParticipant).not.toHaveBeenCalled();
+
+    // 받아 두지 않은 실패는 unhandledRejection이 되고, Vitest가 테스트 실행을 실패로 끝낸다.
+    failLookup(new Error('db down'));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  });
+
+  it('세션 확인을 기다리지 않고 설문을 함께 조회한다', async () => {
+    surveyStore.findByExpoAndType.mockResolvedValue(survey);
+    userClient.findParticipant.mockResolvedValue(participant);
+    userClient.resolveParticipantSession.mockImplementation(async () => {
+      await Promise.resolve();
+      expect(surveyStore.findByExpoAndType).toHaveBeenCalledOnce();
+      return '010-1234-5678';
+    });
+
+    await service.submit(
+      survey.expoId,
+      ParticipationType.TRAINEE,
+      sessionId,
+      submitDto,
+    );
+
+    expect(submissionStore.createReceived).toHaveBeenCalledOnce();
   });
 
   it('경로의 박람회로 세션을 확인하고, 세션 전화번호를 정규화해 설문의 참여자군에서 찾는다', async () => {

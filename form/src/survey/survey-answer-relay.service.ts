@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CompressionTypes, Kafka, Producer } from 'kafkajs';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants.js';
+import { getMetricsRuntime } from '../metrics/metrics-runtime.js';
 import { runRelay } from './relay-run.js';
 import { SurveyAnswerSubmissionEntity } from './entities/survey-answer-submission.entity.js';
 import { SurveyAnswerSubmissionStatus } from './entities/survey-answer-submission-status.enum.js';
@@ -58,6 +59,11 @@ export class SurveyAnswerRelayService implements OnModuleInit, OnModuleDestroy {
     }
 
     this.eventVersion = version;
+    // 토픽이 없을 때 던지는 건 지금처럼 발행할 때다. 기동은 막지 않는다.
+    const topic = config.get<string>('KAFKA_SURVEY_ANSWER_SUBMIT_TOPIC');
+    if (topic !== undefined) {
+      getMetricsRuntime()?.service.registerKafkaTopic(topic);
+    }
   }
 
   async onModuleInit(): Promise<void> {
@@ -93,7 +99,12 @@ export class SurveyAnswerRelayService implements OnModuleInit, OnModuleDestroy {
         const failures = await this.drain((count) => {
           published += count;
         });
-        metrics?.recordPublished('answer', published, failures.length);
+        metrics?.recordPublished(
+          'answer',
+          this.config.getOrThrow<string>('KAFKA_SURVEY_ANSWER_SUBMIT_TOPIC'),
+          published,
+          failures.length,
+        );
 
         for (const { submission, error } of failures) {
           // 일시 실패는 store가 잡기 전 상태로 되돌려 다음 주기에 그대로 다시 잡힌다(RECEIVED는 계속 RECEIVED,

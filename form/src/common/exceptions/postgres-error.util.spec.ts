@@ -55,6 +55,7 @@ describe('isTransientDbError', () => {
     ['연결 예외', queryFailed('08006')],
     ['교착', queryFailed('40P01')],
     ['관리자 종료', queryFailed('57P01')],
+    ['쿼리 시간 제한 초과', queryFailed('57014')],
     ['감싼 소켓 오류', queryFailed('ECONNRESET')],
     ['풀 대기 초과', new Error('timeout exceeded when trying to connect')],
   ])('%s는 다시 시도할 오류다', (_name, error) => {

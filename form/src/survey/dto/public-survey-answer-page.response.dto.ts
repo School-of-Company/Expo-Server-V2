@@ -1,7 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { DynamicFormFieldType } from '../../common/enums/dynamic-form-field-type.enum.js';
-import { Occupation } from '../../common/enums/occupation.enum.js';
 import {
   jsonDataSchema,
   otherJsonSchema,
@@ -39,7 +38,8 @@ export const publicSurveyAnswerPageSchema = z.object({
     z.object({
       id: z.uuid(),
       createdAt: z.string(),
-      occupation: z.enum(Occupation),
+      /** 참가자 유형 코드. 기본 유형이 아니면 운영자가 더한 유형 이름 그대로다. */
+      occupation: z.string(),
       /** `{ [문항id]: 값 }`. 제출 때 검증해 저장한 값 그대로다. */
       answers: z.record(z.string(), z.unknown()),
     }),

@@ -10,26 +10,28 @@ describe('ExpoStatStore', () => {
     redis.set.mockReset();
   });
 
-  it('어제 인원을 박람회 순서대로 읽고, 스냅샷이 없으면 0으로 본다', async () => {
+  it('어제 인원을 박람회 순서대로 읽고, 그 날짜의 스냅샷이 없으면 0이 아니라 null이다', async () => {
     redis.mget.mockResolvedValue(['4', null]);
 
-    await expect(store.findYesterday(['a', 'b'])).resolves.toEqual([4, 0]);
+    await expect(
+      store.findYesterday(['a', 'b'], '2026-10-07'),
+    ).resolves.toEqual([4, null]);
     expect(redis.mget).toHaveBeenCalledWith([
-      'alarm:yesterday:a',
-      'alarm:yesterday:b',
+      'alarm:yesterday:a:2026-10-07',
+      'alarm:yesterday:b:2026-10-07',
     ]);
   });
 
   it('박람회가 없으면 Redis를 호출하지 않는다', async () => {
-    await expect(store.findYesterday([])).resolves.toEqual([]);
+    await expect(store.findYesterday([], '2026-10-07')).resolves.toEqual([]);
     expect(redis.mget).not.toHaveBeenCalled();
   });
 
   it('어제 인원은 이틀 TTL로 저장해 끝난 박람회 키가 남지 않는다', async () => {
-    await store.saveYesterday('a', 10);
+    await store.saveYesterday('a', 10, '2026-10-07');
 
     expect(redis.set).toHaveBeenCalledWith(
-      'alarm:yesterday:a',
+      'alarm:yesterday:a:2026-10-07',
       10,
       'EX',
       172800,

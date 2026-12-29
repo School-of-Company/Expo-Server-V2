@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { GatewayConfigService } from '../config/gateway-config.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { InstanceQuarantine } from './instance-quarantine';
@@ -324,5 +325,250 @@ describe('LoadBalancerService passive health check', () => {
     expect(text).toContain(
       'gateway_upstream_quarantined_instances{app="app"} 1',
     );
+  });
+});
+
+describe('LoadBalancerService instance cache', () => {
+  const A = [instance({ ipAddr: '10.0.0.1', port: 1 })];
+  const B = [instance({ ipAddr: '10.0.0.2', port: 2 })];
+  const URL_A = 'http://10.0.0.1:1';
+  const URL_B = 'http://10.0.0.2:2';
+  let getInstances: jest.Mock<Promise<EurekaInstance[]>, [string]>;
+  let metrics: MetricsService;
+  let lb: LoadBalancerService;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    getInstances = jest.fn<Promise<EurekaInstance[]>, [string]>();
+    metrics = new MetricsService();
+    lb = new LoadBalancerService(
+      { getInstances } as unknown as EurekaService,
+      metrics,
+      config(),
+    );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('answers from the cache within the TTL and counts only the real lookup', async () => {
+    getInstances.mockResolvedValue(A);
+
+    await lb.pickInstanceUrl('app');
+    jest.advanceTimersByTime(1_999);
+    expect(await lb.pickInstanceUrl('app')).toBe(URL_A);
+
+    expect(getInstances).toHaveBeenCalledTimes(1);
+    expect(await metrics.render()).toContain(
+      'gateway_eureka_lookup_duration_seconds_count{app="app"} 1',
+    );
+  });
+
+  it('looks up again once the TTL is over and uses the new answer at once', async () => {
+    getInstances.mockResolvedValueOnce(A).mockResolvedValueOnce(B);
+
+    await lb.pickInstanceUrl('app');
+    jest.advanceTimersByTime(2_000);
+
+    expect(await lb.pickInstanceUrl('app')).toBe(URL_B);
+    expect(getInstances).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one lookup between concurrent requests for the same app', async () => {
+    getInstances.mockResolvedValue(A);
+
+    const picks = await Promise.all([
+      lb.pickInstanceUrl('app'),
+      lb.pickInstanceUrl('app'),
+      lb.pickInstanceUrl('app'),
+    ]);
+
+    expect(picks).toEqual([URL_A, URL_A, URL_A]);
+    expect(getInstances).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares a failed lookup too, and tries again on the next request', async () => {
+    getInstances
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce(A);
+
+    const results = await Promise.allSettled([
+      lb.pickInstanceUrl('app'),
+      lb.pickInstanceUrl('app'),
+    ]);
+    for (const result of results) {
+      expect(result).toMatchObject({
+        status: 'rejected',
+        reason: { name: 'EurekaLookupError' },
+      });
+    }
+    expect(getInstances).toHaveBeenCalledTimes(1);
+
+    expect(await lb.pickInstanceUrl('app')).toBe(URL_A);
+  });
+
+  it('keeps apps apart', async () => {
+    getInstances.mockImplementation((app) =>
+      Promise.resolve(app === 'a' ? A : B),
+    );
+
+    expect(await lb.pickInstanceUrl('a')).toBe(URL_A);
+    expect(await lb.pickInstanceUrl('b')).toBe(URL_B);
+    expect(await lb.pickInstanceUrl('a')).toBe(URL_A);
+    expect(getInstances).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces the cache with an empty answer instead of serving the old instances', async () => {
+    getInstances.mockResolvedValueOnce(A).mockResolvedValueOnce([]);
+
+    await lb.pickInstanceUrl('app');
+    jest.advanceTimersByTime(2_000);
+
+    await expect(lb.pickInstanceUrl('app')).rejects.toBeInstanceOf(
+      NoHealthyInstanceError,
+    );
+    await expect(lb.pickInstanceUrl('app')).rejects.toBeInstanceOf(
+      NoHealthyInstanceError,
+    );
+    expect(getInstances).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies the quarantine to cached instances', async () => {
+    getInstances.mockResolvedValue([...A, ...B]);
+
+    await lb.pickInstanceUrl('app');
+    lb.reportConnectFailure('app', URL_A, 'refused');
+
+    expect(await lb.pickRetryUrl('app', URL_A)).toBe(URL_B);
+    expect(await lb.pickInstanceUrl('app')).toBe(URL_B);
+    expect(await lb.pickInstanceUrl('app')).toBe(URL_B);
+    expect(getInstances).toHaveBeenCalledTimes(1);
+  });
+
+  describe('while Eureka fails', () => {
+    let warn: jest.SpyInstance;
+
+    beforeEach(async () => {
+      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      getInstances.mockResolvedValueOnce(A);
+      await lb.pickInstanceUrl('app');
+      getInstances.mockRejectedValue(new Error('down'));
+    });
+
+    it('serves the last instances and does not look up again for another TTL', async () => {
+      jest.advanceTimersByTime(2_000);
+      for (let i = 0; i < 5; i++) {
+        expect(await lb.pickInstanceUrl('app')).toBe(URL_A);
+      }
+      expect(getInstances).toHaveBeenCalledTimes(2);
+
+      jest.advanceTimersByTime(2_000);
+      expect(await lb.pickInstanceUrl('app')).toBe(URL_A);
+      expect(getInstances).toHaveBeenCalledTimes(3);
+    });
+
+    it('stops serving them 30 seconds after the last successful lookup', async () => {
+      jest.advanceTimersByTime(30_000);
+      expect(await lb.pickInstanceUrl('app')).toBe(URL_A);
+
+      jest.advanceTimersByTime(1);
+      await expect(lb.pickInstanceUrl('app')).rejects.toBeInstanceOf(
+        EurekaLookupError,
+      );
+    });
+
+    it('goes back to fresh instances after the outage', async () => {
+      jest.advanceTimersByTime(2_000);
+      await lb.pickInstanceUrl('app');
+
+      getInstances.mockResolvedValue(B);
+      jest.advanceTimersByTime(2_000);
+      expect(await lb.pickInstanceUrl('app')).toBe(URL_B);
+    });
+
+    it('recovers after the stale limit has passed as well', async () => {
+      jest.advanceTimersByTime(31_000);
+      await expect(lb.pickInstanceUrl('app')).rejects.toBeInstanceOf(
+        EurekaLookupError,
+      );
+
+      getInstances.mockResolvedValue(B);
+      expect(await lb.pickInstanceUrl('app')).toBe(URL_B);
+    });
+
+    it('warns once per outage, not once per request', async () => {
+      for (let i = 0; i < 3; i++) {
+        jest.advanceTimersByTime(2_000);
+        await lb.pickInstanceUrl('app');
+        await lb.pickInstanceUrl('app');
+      }
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      getInstances.mockResolvedValueOnce(A);
+      jest.advanceTimersByTime(2_000);
+      await lb.pickInstanceUrl('app');
+      jest.advanceTimersByTime(2_000);
+      await lb.pickInstanceUrl('app');
+      expect(warn).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('while Eureka hangs', () => {
+    let settle: {
+      resolve: (instances: EurekaInstance[]) => void;
+      reject: (err: Error) => void;
+    };
+
+    beforeEach(async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      getInstances.mockResolvedValueOnce(A);
+      await lb.pickInstanceUrl('app');
+      getInstances.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = { resolve, reject };
+          }),
+      );
+    });
+
+    it('waits only briefly, then serves the last instances from one shared lookup', async () => {
+      jest.advanceTimersByTime(2_000);
+      const first = lb.pickInstanceUrl('app');
+      await jest.advanceTimersByTimeAsync(200);
+      expect(await first).toBe(URL_A);
+
+      // The wait belongs to the lookup, so later requests do not wait at all.
+      expect(await lb.pickInstanceUrl('app')).toBe(URL_A);
+      expect(getInstances).toHaveBeenCalledTimes(2);
+
+      settle.resolve(B);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(await lb.pickInstanceUrl('app')).toBe(URL_B);
+    });
+
+    it('handles a lookup that fails after everybody stopped waiting', async () => {
+      jest.advanceTimersByTime(2_000);
+      const first = lb.pickInstanceUrl('app');
+      await jest.advanceTimersByTimeAsync(200);
+      await first;
+
+      // An unhandled rejection here would fail the run.
+      settle.reject(new Error('timeout'));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(await lb.pickInstanceUrl('app')).toBe(URL_A);
+      expect(getInstances).toHaveBeenCalledTimes(2);
+    });
+
+    it('waits for the lookup when the last instances expire during the wait', async () => {
+      jest.advanceTimersByTime(29_900);
+      const pick = lb.pickInstanceUrl('app');
+      const expectation =
+        expect(pick).rejects.toBeInstanceOf(EurekaLookupError);
+      await jest.advanceTimersByTimeAsync(200);
+      settle.reject(new Error('timeout'));
+      await expectation;
+    });
   });
 });

@@ -14,7 +14,6 @@ import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.entity.ProgramCategory
 import team.startup.expo.domain.expo.entity.ProgramPersonType
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramDefinition
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.repository.ProgramCategoryRepository
 import team.startup.expo.domain.expo.repository.ProgramChangeRepository
@@ -25,9 +24,9 @@ import team.startup.expo.domain.expo.service.ProgramCategorySupport
 import team.startup.expo.domain.expo.service.ProgramPolicyClient
 import team.startup.expo.domain.expo.service.ProgramPolicySupport
 import team.startup.expo.domain.expo.service.impl.DeleteProgramCategoryServiceImpl
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.domain.training.repository.TrainingSmsOutboxRepository
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.module.kotlin.jacksonObjectMapper
@@ -46,8 +45,7 @@ class ProgramCategoryTests {
             expos,
             mock(TrainingSmsOutboxRepository::class.java),
             changes,
-            mock(StandardProgramRepository::class.java),
-            mock(TrainingProgramRepository::class.java),
+            mock(ProgramRepository::class.java),
             mock(ProgramPolicyClient::class.java),
             mock(TransactionTemplate::class.java),
             mapper,

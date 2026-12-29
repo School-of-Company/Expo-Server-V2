@@ -176,7 +176,14 @@ class PreregisterRegistrationWorkflow(
                 ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "신청을 찾을 수 없습니다.")
         val observation = companions.observe(expoId, sessionId)
         val fingerprint = mapper.writeValueAsString(mapOf("companionsOf" to applicationId, "companions" to added))
-        requireFeaturesUnlessReplay(expoId, idempotencyKey, fingerprint, ExpoFeature.PRE_REGISTRATION, ExpoFeature.COMPANION_REGISTRATION)
+        // 이미 처리된 같은 키의 재시도는 그 사이 기능이나 참가자 유형이 바뀌어도 기존 결과를 돌려준다.
+        if (reservations.find(expoId, idempotencyKey, fingerprint) == null) {
+            gateway.requireFeatures(expoId.toString(), ExpoFeature.PRE_REGISTRATION, ExpoFeature.COMPANION_REGISTRATION)
+            CompanionAnswers.requireParticipantTypes(
+                added.map { it.path("occupation").asString() },
+                gateway.participantTypes(expoId.toString()),
+            )
+        }
         val key = idempotencyKey ?: UUID.randomUUID().toString()
         val reserved =
             requireNotNull(

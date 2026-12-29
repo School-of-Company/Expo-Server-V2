@@ -57,8 +57,9 @@ Client → Gateway
       → blocked path (`internal`/`.`/`..` segment) → 404, never forwarded
       → RouteResolverService: path prefix → Eureka app name (config-driven, longest-prefix-wins;
                                              no matching prefix → 404)
-      → LoadBalancerService: getInstances(appName) → filter UP → round-robin
-                              (no healthy instance → 503, lookup itself fails → 502)
+      → LoadBalancerService: getInstances(appName), cached 2s → filter UP → round-robin
+                              (no healthy instance → 503, lookup fails and the last answer is
+                               over 30s old → 502)
       → http-proxy-middleware streams the request to the chosen instance
 
 Boot: bootstrap/run.ts fetches GET /configs/gateway/:profile from expo-config-server BEFORE

@@ -1,6 +1,7 @@
 package team.startup.expo.domain.expo.presentation.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
+import team.startup.expo.domain.program.entity.ProgramType
 
 enum class ProgramPolicyBulkStatus { UPDATED, UNCHANGED, SKIPPED_NO_POLICY, FAILED }
 

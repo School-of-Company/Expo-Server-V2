@@ -1,4 +1,5 @@
 import { createAppConfig } from '../../test/fixtures/app-config.fixture';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import { QrSmsSentPublisher } from './qr-sms-sent.publisher';
 
 describe('QrSmsSentPublisher', () => {
@@ -8,9 +9,20 @@ describe('QrSmsSentPublisher', () => {
     disconnect: jest.fn(),
   };
   const kafka = { producer: jest.fn().mockReturnValue(producer) };
-  const publisher = new QrSmsSentPublisher(kafka as never, createAppConfig());
+  let metrics: MetricsProvider;
+  let publisher: QrSmsSentPublisher;
+  const published = () =>
+    metrics.registry.getSingleMetricAsString('kafka_events_published_total');
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    metrics = new MetricsProvider(createAppConfig());
+    publisher = new QrSmsSentPublisher(
+      kafka as never,
+      createAppConfig(),
+      metrics,
+    );
+  });
 
   it('notification.qr-sms.sent 토픽에 eventId를 파티션 키로 JSON을 발행한다', async () => {
     const event = {
@@ -26,6 +38,9 @@ describe('QrSmsSentPublisher', () => {
       topic: 'notification.qr-sms.sent',
       messages: [{ key: 'e1', value: JSON.stringify(event) }],
     });
+    expect(await published()).toContain(
+      'kafka_events_published_total{topic="notification.qr-sms.sent",result="success"} 1',
+    );
   });
 
   it('발행 실패는 그대로 던진다', async () => {
@@ -39,6 +54,9 @@ describe('QrSmsSentPublisher', () => {
         id: 1,
       }),
     ).rejects.toThrow('broker down');
+    expect(await published()).toContain(
+      'kafka_events_published_total{topic="notification.qr-sms.sent",result="failure"} 1',
+    );
   });
 
   it('기동 시 연결하고 종료 시 연결을 끊는다', async () => {

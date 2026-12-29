@@ -11,6 +11,8 @@ routing:
     # 참가자 전화 인증(Expo-Gateway#25). /participant 는 세그먼트 경계로 매칭해 /participant-auth 를 잡지 않으므로 따로 둔다.
     # /internal 은 라우팅하지 않는다(Gateway가 internal 세그먼트를 404로 막는다).
     /participant-auth: expo-user-server
+    # 스태프 링크 토큰 발급(#23). /auth 와 다른 접두사라 따로 둔다.
+    /staff-auth: expo-user-server
     /admin: expo-user-server
     /expo: expo-expo-server
     /training: expo-expo-server
@@ -100,6 +102,8 @@ publicPaths:
   - POST /participant-auth/verify
   - GET /participant-auth/session
   - DELETE /participant-auth/session
+  # 스태프 링크 토큰 발급(#23). 링크 비밀값은 User 서버가 검증한다. 이 POST만 정확히 열고 기본 IP 제한만 걸린다.
+  - POST /staff-auth
   # 신청 참가자 공개 경로(Expo-Gateway#29, Expo-Application-Server#75). Gateway#35 이후 문법:
   # {name}은 숫자 또는 UUID 한 세그먼트, {name:A|B}는 나열 값 중 하나에만 매칭한다. 이전 Gateway는 문자 그대로 비교해 열리지 않는다.
   - POST /application/{expoId}

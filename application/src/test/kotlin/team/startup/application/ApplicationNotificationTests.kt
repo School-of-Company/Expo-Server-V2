@@ -33,6 +33,7 @@ import team.startup.application.domain.application.service.impl.ApplicationNotic
 import team.startup.application.domain.application.service.impl.ApplicationNotificationPublisher
 import team.startup.application.domain.application.service.impl.ApplicationNotificationResolver
 import team.startup.application.domain.application.service.impl.ApplicationNotifications
+import team.startup.application.domain.application.service.impl.KafkaPublishMetrics
 import team.startup.application.domain.application.service.impl.NoticeContact
 import team.startup.application.domain.application.service.impl.ProgramPromotionGateway
 import tools.jackson.databind.JsonNode
@@ -61,6 +62,8 @@ class ApplicationNotificationTests {
     @Autowired private lateinit var transactions: TransactionTemplate
 
     @Autowired private lateinit var mapper: ObjectMapper
+
+    @Autowired private lateinit var kafkaPublishMetrics: KafkaPublishMetrics
 
     @Autowired private lateinit var managed: ApplicationNotifications
 
@@ -107,6 +110,7 @@ class ApplicationNotificationTests {
         ApplicationNotificationResolver(noticeSource, programs, preregister, reservations),
         jdbc,
         kafkaTemplateOf(producer),
+        kafkaPublishMetrics,
         mapper,
         "2020-01-01T00:00:00Z",
         "notification.sms.requested",

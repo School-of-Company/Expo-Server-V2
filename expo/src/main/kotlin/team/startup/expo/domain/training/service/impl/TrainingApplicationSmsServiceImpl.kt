@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import team.startup.expo.domain.expo.entity.Expo
 import team.startup.expo.domain.expo.service.ExpoFeatureSupport
-import team.startup.expo.domain.training.entity.TrainingProgram
+import team.startup.expo.domain.program.entity.Program
 import team.startup.expo.domain.training.service.TrainingApplicationCommand
 import team.startup.expo.domain.training.service.TrainingApplicationSmsService
 import team.startup.expo.domain.training.service.TrainingDependenciesClient
@@ -30,7 +30,7 @@ class TrainingApplicationSmsServiceImpl(
     override fun execute(
         expo: Expo,
         traineeId: Long,
-        programs: List<TrainingProgram>,
+        programs: List<Program>,
         type: TrainingOperationType,
         sendSms: Boolean,
     ) {
@@ -39,14 +39,14 @@ class TrainingApplicationSmsServiceImpl(
                 append("[${expo.title}] 연수 신청이 완료되었습니다.\n")
                 programs
                     .sortedWith(
-                        compareBy({ it.startedAt }, { it.id }),
+                        compareBy({ it.startedAt }, { it.legacyId }),
                     ).forEach { append("* ${it.startedAt} ~ ${it.endedAt}: ${it.title}\n") }
             }.trimEnd()
         val text = if (fullText.length <= MAX_SMS_LENGTH) fullText else "연수 신청이 완료되었습니다. 신청 내역은 신청 화면에서 확인해 주세요."
         val command =
             TrainingApplicationCommand(
                 TrainingTraineeReference(traineeId, expo.id),
-                programs.sortedBy { it.id }.map { TrainingProgramReference(requireNotNull(it.id), expo.id, it.category) },
+                programs.sortedBy { it.legacyId }.map { TrainingProgramReference(it.legacyId, expo.id, requireNotNull(it.category)) },
                 UUID.randomUUID(),
                 dependencies.applicationVersion(traineeId),
             )

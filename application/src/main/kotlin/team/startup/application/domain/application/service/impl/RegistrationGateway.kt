@@ -250,6 +250,22 @@ class RegistrationGateway(
         return nodes
     }
 
+    /** 박람회의 참가자 유형 값(User `ParticipantTypeResDto.code`). 유형을 바꾼 적 없는 박람회는 User가 기본 유형 9개를 준다(#87). */
+    fun participantTypes(expoId: String): Set<String> {
+        val types =
+            decode(
+                call(Downstream.USER, userUrl, "/internal/participant-types/$expoId", token = userInternalToken).body(),
+                JsonNode::class.java,
+            )
+        if (!types.isArray || types.size() == 0) invalidParticipantTypes()
+        // Jackson 3 JsonNode에 map을 바로 쓰면 Set<Char>로 추론되어 컴파일되지 않으므로, 이 파일의 다른 배열 응답처럼 인덱스로 읽는다
+        val codes = (0 until types.size()).map { types.get(it).path("code") }
+        if (codes.any { !it.isString }) invalidParticipantTypes()
+        return codes.map { it.stringValue() }.toSet()
+    }
+
+    private fun invalidParticipantTypes(): Nothing = throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "참가자 유형 응답이 올바르지 않습니다.")
+
     fun participantOccupations(
         expoId: String,
         participantIds: Set<Long>,

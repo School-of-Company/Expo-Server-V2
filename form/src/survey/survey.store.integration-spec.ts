@@ -12,6 +12,7 @@ import { DeletedExpoStore } from '../deleted-expo/deleted-expo.store.js';
 import { SurveyAnswerSubmissionEntity } from './entities/survey-answer-submission.entity.js';
 import { SurveyDrawResultEntity } from './entities/survey-draw-result.entity.js';
 import { SurveyPublicAnswerEntity } from './entities/survey-public-answer.entity.js';
+import { SurveyQuestionHistoryEntity } from './entities/survey-question-history.entity.js';
 import { SurveyEntity } from './entities/survey.entity.js';
 import type { NewDynamicSurveyQuestion } from './dynamic-survey-question.js';
 import { SurveyPublicAnswerStore } from './survey-public-answer.store.js';
@@ -76,6 +77,7 @@ describe.skipIf(adminUrl === undefined)(
           SurveyDrawResultEntity,
           SurveyPublicAnswerEntity,
           SurveyAnswerSubmissionEntity,
+          SurveyQuestionHistoryEntity,
         ],
         synchronize: true,
         logging: ['query'],

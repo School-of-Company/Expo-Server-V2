@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { deepMerge } from './deep-merge';
-import { AppConfig, appConfigSchema } from './app-config';
+import {
+  AppConfig,
+  appConfigSchema,
+  TracingConfig,
+  tracingConfigSchema,
+} from './app-config';
 
 type Env = Record<string, string | undefined>;
 type FetchLike = (
@@ -251,6 +256,28 @@ export async function loadConfig(
       .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
       .join('; ');
     throw new Error(`invalid configuration — ${issues}`);
+  }
+  return result.data;
+}
+
+/**
+ * span 내보내기 설정. instrumentation이 http·express를 불러오기 전에 붙어야 해서 Nest와 config server 조회보다
+ * 먼저 env만으로 동기 검증한다. 빈 값은 설정하지 않은 것으로 본다(새 필수 env 없음).
+ */
+export function loadTracingConfig(env: Env = process.env): TracingConfig {
+  const result = tracingConfigSchema.safeParse(
+    pickDefined({
+      endpoint: env.OTLP_TRACING_ENDPOINT?.trim(),
+      samplingProbability: env.TRACING_SAMPLING_PROBABILITY?.trim(),
+    }),
+  );
+  if (!result.success) {
+    const issues = result.error.issues
+      .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+      .join('; ');
+    throw new Error(
+      `invalid OTLP_TRACING_ENDPOINT / TRACING_SAMPLING_PROBABILITY — ${issues}`,
+    );
   }
   return result.data;
 }

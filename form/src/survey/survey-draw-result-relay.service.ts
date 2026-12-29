@@ -7,9 +7,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { DicoshotService } from 'dicoshot-nest';
 import { Kafka, Producer } from 'kafkajs';
+import { DiscordWebhookClient } from '../common/notification/discord-webhook.client.js';
 import { KAFKA_CLIENT } from '../kafka/kafka.constants.js';
+import { getMetricsRuntime } from '../metrics/metrics-runtime.js';
 import { runRelay } from './relay-run.js';
 import { SurveyDrawResultEntity } from './entities/survey-draw-result.entity.js';
 import { SurveyDrawResultStore } from './survey-draw-result.store.js';
@@ -40,13 +41,14 @@ export class SurveyDrawResultRelayService
     @Inject(KAFKA_CLIENT) kafka: Kafka,
     config: ConfigService,
     private readonly store: SurveyDrawResultStore,
-    private readonly dicoshot: DicoshotService,
+    private readonly discord: DiscordWebhookClient,
   ) {
     this.producer = kafka.producer();
     // 잘못된 값이면 기동 때 거부한다. 주기마다 읽으면 앱은 뜨고 당첨 문자만 조용히 멈춘다.
     this.maxRetryCount = resolveDrawMaxRetryCount((key) => config.get(key));
     // 토픽이 없으면 기동을 거부한다. 기본 이름으로 보내면 아무도 읽지 않는 토픽에 문자가 쌓일 수 있다.
     this.topic = config.getOrThrow<string>('KAFKA_SMS_REQUESTED_TOPIC');
+    getMetricsRuntime()?.service.registerKafkaTopic(this.topic);
   }
 
   async onModuleInit(): Promise<void> {
@@ -66,17 +68,17 @@ export class SurveyDrawResultRelayService
       this.logger,
       '이전 당첨 결과 발행이 끝나지 않아 건너뜁니다.',
       async (metrics) => {
-        let published = 0;
         const { maxRetryCount } = this;
         const failures = await this.store.relayUnpublished(
           BATCH_SIZE,
           maxRetryCount,
           async (drawResult) => {
             await this.publishOne(drawResult);
-            published += 1;
+            // 발행 직후에 센다. 이어지는 DB 갱신이 던져도 이미 나간 건이 지표에서 빠지지 않는다.
+            metrics?.recordPublished('draw', this.topic, 1, 0);
           },
         );
-        metrics?.recordPublished('draw', published, failures.length);
+        metrics?.recordPublished('draw', this.topic, 0, failures.length);
 
         for (const { result: failed, error, retryCount } of failures) {
           // 발행 실패는 실패 횟수만 올라가 다음 주기에 다시 시도된다. 전화번호는 개인정보라 로그에 담지 않는다.
@@ -99,7 +101,7 @@ export class SurveyDrawResultRelayService
     maxRetryCount: number,
   ): Promise<void> {
     try {
-      await this.dicoshot.sendCustom({
+      await this.discord.send({
         title: '경품 당첨 문자 발행 포기',
         description: `당첨 결과 발행이 ${maxRetryCount}회 연속 실패해 더 이상 자동으로 보내지 않습니다. 원인을 해결한 뒤 \`retry_count\`를 0으로 되돌리면 다시 발행됩니다.`,
         color: 'warning',

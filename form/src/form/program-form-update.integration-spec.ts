@@ -9,6 +9,7 @@ import { DeletedExpoEntity } from '../deleted-expo/entities/deleted-expo.entity.
 import { DeletedExpoStore } from '../deleted-expo/deleted-expo.store.js';
 import { ApplicationType } from './entities/application-type.enum.js';
 import { DynamicFormType } from './entities/dynamic-form-type.enum.js';
+import { FormFieldHistoryEntity } from './entities/form-field-history.entity.js';
 import { FormPurpose } from './entities/form-purpose.enum.js';
 import { FormEntity } from './entities/form.entity.js';
 import type { NewDynamicFormField } from './dynamic-form-field.js';
@@ -67,7 +68,7 @@ describe.skipIf(adminUrl === undefined)(
         type: 'postgres',
         url: url.href,
         namingStrategy,
-        entities: [DeletedExpoEntity, FormEntity],
+        entities: [DeletedExpoEntity, FormEntity, FormFieldHistoryEntity],
         synchronize: true,
         logging: ['query'],
         logger: queryLogger,

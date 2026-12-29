@@ -4,12 +4,17 @@ import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.github.benmanes.caffeine.cache.Ticker
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
+import team.startup.expo.global.client.EntryScanBudget
 import team.startup.expo.global.client.expo.PreregisterSessionResDto
 import team.startup.expo.global.config.PreregisterSessionCacheProperties
+import team.startup.expo.global.exception.ExpectedException
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * 박람회 서비스에서 읽은 회차 시간을 `(expoId, sessionId)` 키로 `preregister-session-cache.ttl-seconds` 동안 기억한다.
@@ -19,6 +24,8 @@ import java.util.concurrent.CompletionException
  * - 같은 키를 동시에 읽으면 원격 호출은 한 번만 하고 나머지는 그 결과를 기다린다(single-flight). 먼저 빈 future로 자리를 잡은
  *   스레드만 [get]의 `load`를 부르고, 호출은 캐시 락 밖에서 하므로 다른 키의 조회는 막히지 않는다.
  * - 실패(404 포함)는 기억하지 않고, 호출한 쪽과 기다린 쪽 모두에게 같은 예외를 던진다. 다음 조회는 다시 부른다.
+ * - 입장 스캔은 남은 시간 예산([EntryScanBudget])까지만 기다린다. 예산이 짧아 호출 제한 시간이 줄어든 스캔은 자리를 잡지 않고 혼자
+ *   부른다. 그 스캔의 짧은 제한이나 예산 소진 때문에 난 실패를 예산이 넉넉한 다른 스캔이 받지 않게 한다.
  * - TTL은 자리를 잡은 때부터 센다. 회차 시간이 바뀌면 최대 TTL만큼 이전 시간으로 입장을 판정한다(박람회 기간 캐시와 같다).
  * - 항목은 [MAX_CACHED_SESSIONS]개까지이고, 넘치면 Caffeine이 덜 쓰인 항목부터 비운다.
  */
@@ -46,6 +53,7 @@ class PreregisterSessionCache internal constructor(
     ): PreregisterSessionResDto {
         if (properties.ttlSeconds <= 0) return load()
         val key = expoId to sessionId
+        if (EntryScanBudget.shortensCalls()) return cache.getIfPresent(key)?.let(::await) ?: load()
         val mine = CompletableFuture<PreregisterSessionResDto>()
         val existing = cache.asMap().putIfAbsent(key, mine)
         if (existing != null) return await(existing)
@@ -61,8 +69,13 @@ class PreregisterSessionCache internal constructor(
 
     private fun await(future: CompletableFuture<PreregisterSessionResDto>): PreregisterSessionResDto =
         try {
-            future.join()
+            val remaining = EntryScanBudget.remainingMillis()
+            // copy()로 기다려 이 스캔의 제한이 공유한 future를 끝내지 않게 한다. 이미 끝난 future는 예산이 0이어도 값을 준다
+            if (remaining == null) future.join() else future.copy().orTimeout(remaining, TimeUnit.MILLISECONDS).join()
         } catch (e: CompletionException) {
+            if (e.cause is TimeoutException) {
+                throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "박람회 서비스를 잠시 사용할 수 없습니다.")
+            }
             throw e.cause ?: e
         }
 

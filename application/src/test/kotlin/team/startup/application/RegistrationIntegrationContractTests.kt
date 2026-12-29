@@ -385,6 +385,11 @@ class RegistrationIntegrationContractTests {
                         }
                     }
 
+                    path == ParticipantTypeFixtures.PATH + expoId -> {
+                        assertEquals("user-token", exchange.requestHeaders.getFirst("X-Internal-Token"))
+                        200 to ParticipantTypeFixtures.json()
+                    }
+
                     else -> {
                         assertEquals("POST", exchange.requestMethod)
                         assertEquals("user-token", exchange.requestHeaders.getFirst("X-Internal-Token"))

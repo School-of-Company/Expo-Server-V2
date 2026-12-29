@@ -38,8 +38,11 @@ export function isForeignKeyViolation(err: unknown): boolean {
   );
 }
 
-/** 다시 하면 풀릴 수 있는 SQLSTATE: 연결 예외(08), 자원 부족(53), 관리자 종료(57P), 직렬화 실패·교착. */
-const TRANSIENT_SQLSTATE = /^(?:08|53|57P)|^(?:40001|40P01)$/u;
+/**
+ * 다시 하면 풀릴 수 있는 SQLSTATE: 연결 예외(08), 자원 부족(53), 관리자 종료(57P), 쿼리 취소(57014), 직렬화 실패·교착.
+ * 쿼리 취소는 락을 기다리다 `statement_timeout`(`readPoolSettings`)에 걸린 경우다.
+ */
+const TRANSIENT_SQLSTATE = /^(?:08|53|57P)|^(?:57014|40001|40P01)$/u;
 
 /** 다시 하면 풀릴 수 있는 Node 소켓 오류 코드. */
 const TRANSIENT_SOCKET_CODES = new Set([

@@ -55,7 +55,9 @@ class StandardRegistrationPostgresHttpTests {
 
     @BeforeEach
     fun setUp() {
-        jdbc.execute("TRUNCATE TABLE tb_expo_image, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE")
+        jdbc.execute(
+            "TRUNCATE TABLE tb_expo_image, tb_training_program_id_map, tb_program, tb_training_program, tb_standard_program, tb_expo RESTART IDENTITY CASCADE",
+        )
         listOf(EXPO_ID, OTHER_EXPO_ID).forEach { id ->
             expos.save(Expo(id, "박람회", "설명", "2026-09-24", "2026-09-25", "서울", null, "127", "37", 5, 3))
         }

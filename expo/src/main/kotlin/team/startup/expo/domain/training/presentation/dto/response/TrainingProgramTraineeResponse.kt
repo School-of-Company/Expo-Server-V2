@@ -1,6 +1,7 @@
 package team.startup.expo.domain.training.presentation.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
+import team.startup.expo.domain.program.service.ProgramApplicantView
 
 data class TrainingProgramTraineeResponse(
     @field:Schema(description = "식별자", example = "1")
@@ -15,4 +16,16 @@ data class TrainingProgramTraineeResponse(
     val entryTime: String?,
     @field:Schema(description = "퇴장 시각 HH:mm", example = "11:00")
     val leaveTime: String?,
-)
+) {
+    companion object {
+        fun from(view: ProgramApplicantView): TrainingProgramTraineeResponse =
+            TrainingProgramTraineeResponse(
+                id = view.applicationId,
+                name = view.name,
+                programName = view.programName,
+                status = view.attendance != null,
+                entryTime = view.attendance?.entryTime,
+                leaveTime = view.attendance?.leaveTime,
+            )
+    }
+}

@@ -85,7 +85,7 @@ SCENARIO=entry SCANNERS=20 DURATION=30 INTERNAL_TOKEN=$INTERNAL_TOKEN ./load-tes
 | 커넥션 대기 상한 | 3초 | `DB_POOL_CONNECTION_TIMEOUT_MS` | 기본 30초면 스캐너가 오래 매달린다. 3초 안에 503으로 알린다 |
 | 트랜잭션 상한 | 15초 | `TRANSACTION_TIMEOUT` | 락·커넥션을 쥐는 최악의 스캔(다른 서비스 호출 읽기 3초 몇 번 + 락 대기 5초)보다 길게 |
 
-상한 관계: Feign 연결 2초·읽기 3초(`spring.cloud.openfeign`) < 락 대기 5초(`CancellationGuardGate.LOCK_TIMEOUT`) < 트랜잭션 15초. 회로 차단기는 최근 20번 중 절반 이상 실패하거나 80% 이상이 2초보다 느리면 10초 열린다.
+상한 관계: Feign 연결 2초·읽기 3초(`spring.cloud.openfeign`) < 락 대기 5초(`CancellationGuardGate.LOCK_TIMEOUT`) < 트랜잭션 15초. 입장 스캔(`PATCH /attendance/{expoId}`)은 여기에 더해 스캔 시작부터 8초의 시간 예산(`EntryScanBudget`)을 호출들이 나눠 쓴다. 호출마다 연결·읽기 제한은 남은 예산을 넘지 않고, 예산이 끝나면 보내지 않고 503이다. 회로 차단기는 최근 20번 중 절반 이상 실패하거나 80% 이상이 2초보다 느리면 10초 열린다.
 
 ## 아직 정해지지 않은 것
 

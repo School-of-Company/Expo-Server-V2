@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.server.ResponseStatusException
-import team.startup.application.domain.application.presentation.dto.AdminOccupation
 import team.startup.application.domain.application.presentation.dto.AdminParticipantDetail
 import team.startup.application.domain.application.presentation.dto.AdminParticipantPage
 import team.startup.application.domain.application.presentation.dto.AdminParticipantSearchQuery
@@ -35,7 +34,6 @@ class AdminParticipantGateway(
     ): List<Long>? {
         if (q == null && occupation == null) return null
         require(q == null || (q.isNotBlank() && q.length <= 50))
-        occupation?.let(AdminOccupation::valueOf)
         val ids = mutableListOf<Long>()
         var cursor = 0L
         do {
@@ -82,7 +80,7 @@ class AdminParticipantGateway(
     fun occupations(
         expoId: UUID,
         participantIds: List<Long>,
-    ): Map<Long, AdminOccupation?> {
+    ): Map<Long, String?> {
         val ids = participantIds.distinct().sorted()
         require(ids.all { it > 0 })
         return ids
@@ -96,8 +94,8 @@ class AdminParticipantGateway(
                         val actual = node["participantId"]
                         val occupation = node["occupation"]
                         require(actual?.isIntegralNumber == true && actual.canConvertToLong() && actual.asLong() == id)
-                        require(occupation != null && (occupation.isNull || occupation.isString))
-                        id to occupation.takeUnless { it.isNull }?.stringValue()?.let(AdminOccupation::valueOf)
+                        require(occupation != null && (occupation.isNull || (occupation.isString && occupation.stringValue().isNotBlank())))
+                        id to occupation.takeUnless { it.isNull }?.stringValue()
                     }
                 }
             }.toMap()
@@ -176,7 +174,7 @@ class AdminParticipantGateway(
     ): ParticipantPage {
         val parameters = mutableListOf("cursor=$cursor", "size=$size")
         q?.let { parameters.add("q=${URLEncoder.encode(it.trim(), StandardCharsets.UTF_8)}") }
-        occupation?.let { parameters.add("occupation=$it") }
+        occupation?.let { parameters.add("occupation=${URLEncoder.encode(it, StandardCharsets.UTF_8)}") }
         val tree = http.read("/internal/expos/$expoId/standard-participants/details?${parameters.joinToString("&")}")
         return http.valid {
             require(tree["items"]?.isArray == true && tree.has("nextCursor"))
@@ -209,7 +207,7 @@ class AdminParticipantGateway(
                 }
             require(
                 items.size <= size && items.zipWithNext().all { (left, right) -> left.participantId < right.participantId } &&
-                    items.all { it.participantId > cursor && (occupation == null || it.occupation?.name == occupation) },
+                    items.all { it.participantId > cursor && (occupation == null || it.occupation == occupation) },
             )
             val nextNode: JsonNode = tree["nextCursor"]
             require(nextNode.isNull || (nextNode.isIntegralNumber && nextNode.canConvertToLong()))

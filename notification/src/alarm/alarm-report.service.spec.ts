@@ -1,4 +1,6 @@
+import { Redis } from 'ioredis';
 import { createAppConfig } from '../../test/fixtures/app-config.fixture';
+import { FakeRedis } from '../../test/fixtures/fake-redis';
 import { AlarmReportService } from './alarm-report.service';
 import { ApplicantCountProvider } from './applicant-count.provider';
 import { reportSignature } from './build-participant-report';
@@ -50,7 +52,7 @@ describe('AlarmReportService', () => {
     };
     applicantCounts = {
       isConfigured: jest.fn().mockReturnValue(true),
-      findAll: jest.fn().mockResolvedValue(counts),
+      findAll: jest.fn().mockResolvedValue({ counts, failed: [] }),
     };
     discord = { sendEmbeds: jest.fn() };
   });
@@ -60,7 +62,7 @@ describe('AlarmReportService', () => {
       new Date('2026-10-06T16:00:00Z'),
     );
 
-    expect(store.findYesterday).toHaveBeenCalledWith(['a', 'b']);
+    expect(store.findYesterday).toHaveBeenCalledWith(['a', 'b'], '2026-10-07');
     expect(discord.sendEmbeds).toHaveBeenCalledTimes(1);
     const [url, embeds] = discord.sendEmbeds.mock.calls[0] as [
       string,
@@ -100,6 +102,94 @@ describe('AlarmReportService', () => {
     expect(store.saveLastSent).not.toHaveBeenCalled();
   });
 
+  it('조회에 실패한 박람회는 "조회 실패"로 함께 보내고, 직전 값은 성공한 박람회만 저장한다', async () => {
+    applicantCounts.findAll.mockResolvedValue({
+      counts: [counts[0]],
+      failed: [{ expoId: 'b', title: 'B 박람회' }],
+    });
+    store.findYesterday.mockResolvedValue([4]);
+    store.findLastSent.mockResolvedValue([null]);
+
+    await create().sendParticipantNumberReport(
+      new Date('2026-10-06T16:00:00Z'),
+    );
+
+    const [, embeds] = discord.sendEmbeds.mock.calls[0] as [
+      string,
+      DiscordEmbed[],
+    ];
+    expect(embeds).toHaveLength(2);
+    expect(embeds[0].fields[2].value).toBe('10');
+    expect(embeds[1].fields).toEqual([
+      { name: '박람회 이름', value: 'B 박람회' },
+      { name: '2026-10-07 박람회 등록 인원', value: '조회 실패' },
+    ]);
+    expect(store.saveLastSent).toHaveBeenCalledWith([
+      { expoId: 'a', signature: reportSignature(counts[0]) },
+    ]);
+  });
+
+  it('바뀐 박람회가 없어도 조회에 실패한 박람회가 있으면 알린다', async () => {
+    applicantCounts.findAll.mockResolvedValue({
+      counts: [counts[0]],
+      failed: [{ expoId: 'b', title: 'B 박람회' }],
+    });
+    store.findLastSent.mockResolvedValue([reportSignature(counts[0])]);
+
+    await create().sendParticipantNumberReport();
+
+    const [, embeds] = discord.sendEmbeds.mock.calls[0] as [
+      string,
+      DiscordEmbed[],
+    ];
+    expect(embeds.map((embed) => embed.fields[0].value)).toEqual(['B 박람회']);
+    expect(store.saveLastSent).toHaveBeenCalledWith([]);
+  });
+
+  it('자정 스냅샷은 조회에 실패한 박람회의 어제 인원을 덮어쓰지 않는다', async () => {
+    applicantCounts.findAll.mockResolvedValue({
+      counts: [counts[0]],
+      failed: [{ expoId: 'b', title: 'B 박람회' }],
+    });
+
+    await create().saveYesterdayApplicantCount(
+      new Date('2026-10-06T15:00:30Z'),
+    );
+
+    expect(store.saveYesterday.mock.calls).toEqual([['a', 10, '2026-10-07']]);
+  });
+
+  it('자정 스냅샷 조회에 실패한 박람회는 다음 리포트에서 이전 스냅샷과 비교하지 않고 "기록 없음"으로 보인다', async () => {
+    const redis = new FakeRedis();
+    store = new ExpoStatStore(redis as unknown as Redis) as never;
+    const service = create();
+    const failed = [{ expoId: 'b', title: 'B 박람회' }];
+    await service.saveYesterdayApplicantCount(new Date('2026-10-05T15:00:30Z'));
+    applicantCounts.findAll.mockResolvedValue({ counts: [counts[0]], failed });
+    await service.saveYesterdayApplicantCount(new Date('2026-10-06T15:00:30Z'));
+
+    applicantCounts.findAll.mockResolvedValue({ counts, failed: [] });
+    await service.sendParticipantNumberReport(new Date('2026-10-06T16:00:00Z'));
+
+    const [, embeds] = discord.sendEmbeds.mock.calls[0] as [
+      string,
+      DiscordEmbed[],
+    ];
+    expect(embeds.map(({ fields }) => fields[1].value)).toEqual([
+      '10',
+      '기록 없음',
+    ]);
+    expect(embeds[1].fields[3].value).toBe('기록 없음');
+  });
+
+  it('자정 리포트는 그날 스냅샷(00:00:30)보다 먼저 나가므로 직전 날짜 스냅샷과 비교한다', async () => {
+    await create().sendParticipantNumberReport(
+      new Date('2026-10-06T15:00:00Z'),
+    );
+
+    expect(store.findYesterday).toHaveBeenCalledWith(['a', 'b'], '2026-10-06');
+  });
+
   it('취소로 확정 인원이 어제보다 줄면 음수 증감을 보낸다', async () => {
     store.findYesterday.mockResolvedValue([12, 3]);
 
@@ -121,7 +211,7 @@ describe('AlarmReportService', () => {
   });
 
   it('진행 중·예정 박람회가 없으면 발송하지 않는다', async () => {
-    applicantCounts.findAll.mockResolvedValue([]);
+    applicantCounts.findAll.mockResolvedValue({ counts: [], failed: [] });
 
     await create().sendParticipantNumberReport();
 
@@ -159,9 +249,13 @@ describe('AlarmReportService', () => {
   });
 
   it('자정 스냅샷은 조회한 현재 확정 인원을 어제 인원으로 저장한다', async () => {
-    await create().saveYesterdayApplicantCount();
+    await create().saveYesterdayApplicantCount(
+      new Date('2026-10-06T15:00:30Z'),
+    );
 
-    expect(store.saveYesterday).toHaveBeenCalledWith('a', 10);
-    expect(store.saveYesterday).toHaveBeenCalledWith('b', 3);
+    expect(store.saveYesterday.mock.calls).toEqual([
+      ['a', 10, '2026-10-07'],
+      ['b', 3, '2026-10-07'],
+    ]);
   });
 });

@@ -5,7 +5,6 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.kafka.listener.CommonErrorHandler
-import org.springframework.kafka.listener.DeadLetterPublishingRecoverer
 import org.springframework.kafka.listener.DefaultErrorHandler
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.util.backoff.ExponentialBackOff
@@ -22,10 +21,13 @@ class KafkaConfig(
      * 토픽으로 옮긴다. 파티션은 지정하지 않아(-1) 원본 토픽과 파티션 수가 달라도 보낼 수 있다.
      */
     @Bean
-    fun kafkaErrorHandler(kafkaTemplate: KafkaTemplate<String, String>): CommonErrorHandler {
+    fun kafkaErrorHandler(
+        kafkaTemplate: KafkaTemplate<String, String>,
+        kafkaPublishMetrics: KafkaPublishMetrics,
+    ): CommonErrorHandler {
         // 리스너마다 dead letter 토픽이 다르다. 다른 토픽의 메시지가 설문 답변의 dead letter로 섞이지 않게 원본 토픽으로 고른다
         val recoverer =
-            DeadLetterPublishingRecoverer(kafkaTemplate) { record, _ ->
+            kafkaPublishMetrics.deadLetterRecoverer(kafkaTemplate) { record, _ ->
                 TopicPartition(deadLetterTopicOf(record.topic()), -1)
             }
         val backOff =

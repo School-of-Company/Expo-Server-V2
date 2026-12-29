@@ -8,6 +8,7 @@ import {
   createTestApp,
   getHttpServer,
   instance,
+  UNUSED_JWT_PUBLIC_KEY,
 } from './support/gateway-test-app';
 
 describe('SMS IP limit (e2e)', () => {
@@ -30,7 +31,7 @@ describe('SMS IP limit (e2e)', () => {
     }
     app = await createTestApp({
       gatewayConfig: parseGatewayConfig({
-        jwt: { publicKey: 'unused' },
+        jwt: { publicKey: UNUSED_JWT_PUBLIC_KEY },
         eureka: { serviceUrl: 'http://unused:8761/eureka' },
         routing: {
           prefixes: {

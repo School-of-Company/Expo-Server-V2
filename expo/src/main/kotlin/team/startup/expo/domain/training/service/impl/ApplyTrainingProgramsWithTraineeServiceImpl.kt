@@ -6,8 +6,10 @@ import org.springframework.transaction.support.TransactionTemplate
 import team.startup.expo.domain.expo.repository.ExpoRepository
 import team.startup.expo.domain.expo.service.ExpoFeatureSupport
 import team.startup.expo.domain.expo.service.ProgramPolicySupport
+import team.startup.expo.domain.expo.service.lockActive
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.domain.training.presentation.dto.request.ApplyTrainingProgramsWithTraineeRequest
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
 import team.startup.expo.domain.training.service.ApplyTrainingProgramsWithTraineeService
 import team.startup.expo.domain.training.service.TrainingApplicationSmsService
 import team.startup.expo.domain.training.service.TrainingDependenciesClient
@@ -25,7 +27,7 @@ class ApplyTrainingProgramsWithTraineeServiceImpl(
     private val expos: ExpoRepository,
     private val policies: ProgramPolicySupport,
     private val features: ExpoFeatureSupport,
-    private val programs: TrainingProgramRepository,
+    private val programs: ProgramRepository,
     private val dependencies: TrainingDependenciesClient,
     private val sms: TrainingApplicationSmsService,
     private val transactions: TransactionTemplate,
@@ -41,26 +43,26 @@ class ApplyTrainingProgramsWithTraineeServiceImpl(
         val (expo, found) =
             requireNotNull(
                 transactions.execute {
-                    val expo = expos.findLockedById(expoId) ?: throw ExpectedException(HttpStatus.NOT_FOUND, "박람회를 찾지 못 했습니다.")
-                    if (expo.deletingAt != null) throw ExpectedException(HttpStatus.CONFLICT, "삭제 중인 박람회입니다.")
+                    val expo = expos.lockActive(expoId)
                     val today = LocalDate.now(clock)
                     if (today < LocalDate.parse(expo.startedDay) || today > LocalDate.parse(expo.finishedDay)) {
                         throw ExpectedException(HttpStatus.BAD_REQUEST, "해당 박람회는 진행 중인 상태가 아닙니다.")
                     }
                     policies.ensureAvailable(expoId)
                     // 빈 목록 교체는 기존 신청 철회이므로 기능 OFF여도 허용한다.
-                    if (ids.isNotEmpty()) features.ensureEnabled(expoId, "TRAINING_PROGRAM")
-                    if (programs.existsByExpoIdAndPolicyJsonIsNotNull(expoId)) {
+                    if (ids.isNotEmpty()) features.ensureEnabled(expoId, ProgramType.TRAINING.featureKey)
+                    if (programs.existsByExpoIdAndTypeAndPolicyJsonIsNotNull(expoId, ProgramType.TRAINING)) {
                         throw ExpectedException(HttpStatus.CONFLICT, "정책이 설정된 프로그램은 기존 일괄 교체 신청을 사용할 수 없습니다.")
                     }
-                    expo to programs.findAllByIdInAndExpoId(ids, expoId)
+                    val found = if (ids.isEmpty()) emptyList() else programs.findAllByLegacyIdIn(ProgramType.TRAINING, ids)
+                    expo to found.filter { it.expo?.id == expoId }
                 },
             )
         val form = dependencies.traineePreFormPeriod(expoId)
         val now = clock.instant()
         if (now < form.startDate || now > form.endDate) throw ExpectedException(HttpStatus.BAD_REQUEST, "사전 등록 기간이 아닙니다.")
         if (found.size != ids.size) {
-            throw ExpectedException(HttpStatus.NOT_FOUND, "연수 프로그램을 찾지 못했습니다.")
+            throw ExpectedException(HttpStatus.NOT_FOUND, ProgramType.TRAINING.notFoundMessage)
         }
         dependencies.requireApplicationConfiguration()
         val traineeId =

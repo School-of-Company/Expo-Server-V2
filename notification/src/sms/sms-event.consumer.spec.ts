@@ -1,5 +1,6 @@
 import { EachMessageHandler } from 'kafkajs';
 import { createAppConfig } from '../../test/fixtures/app-config.fixture';
+import { MetricsProvider } from '../metrics/metrics.provider';
 import { SmsEventConsumer } from './sms-event.consumer';
 import {
   EventInProgressError,
@@ -48,6 +49,9 @@ describe('SmsEventConsumer', () => {
   };
   let eachMessage: EachMessageHandler;
   let consumer: SmsEventConsumer;
+  let metrics: MetricsProvider;
+  const published = () =>
+    metrics.registry.getSingleMetricAsString('kafka_events_published_total');
 
   beforeEach(async () => {
     client = {
@@ -71,11 +75,13 @@ describe('SmsEventConsumer', () => {
       isDeadLettered: jest.fn().mockResolvedValue(false),
       markDeadLettered: jest.fn().mockResolvedValue(undefined),
     };
+    metrics = new MetricsProvider(config);
     consumer = new SmsEventConsumer(
       kafka as never,
       config,
       guard as unknown as SmsEventGuard,
       service as unknown as SmsEventService,
+      metrics,
     );
     await consumer.onApplicationBootstrap();
   });
@@ -159,6 +165,9 @@ describe('SmsEventConsumer', () => {
         },
       ],
     });
+    expect(await published()).toContain(
+      'kafka_events_published_total{topic="notification.sms.requested.dlq",result="success"} 1',
+    );
   });
 
   it('DLQ로 보낼 때 실패 카운터를 지운다 (DLQ 재처리가 곧바로 다시 DLQ로 가지 않게)', async () => {
@@ -200,6 +209,9 @@ describe('SmsEventConsumer', () => {
 
     await expect(eachMessage(toMessage(drawResult))).rejects.toThrow(
       'broker down',
+    );
+    expect(await published()).toContain(
+      'kafka_events_published_total{topic="notification.sms.requested.dlq",result="failure"} 1',
     );
   });
 
@@ -279,6 +291,7 @@ describe('SmsEventConsumer 동시 처리 (consumerConcurrency>1)', () => {
       { ...base, sms: { ...base.sms, consumerConcurrency: concurrency } },
       guard as unknown as SmsEventGuard,
       service as unknown as SmsEventService,
+      new MetricsProvider(base),
     ).onApplicationBootstrap();
     const resolveOffset = jest.fn<void, [string]>();
     const heartbeat = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service
 import team.startup.expo.domain.expo.messaging.ExpoChangedEvent
 import team.startup.expo.domain.expo.repository.ExpoEventOutboxRepository
 import team.startup.expo.domain.expo.service.PublishCommittedExpoEventService
+import team.startup.expo.global.kafka.KafkaPublishMetrics
 import tools.jackson.databind.ObjectMapper
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
@@ -21,6 +22,7 @@ import java.util.concurrent.TimeUnit
 class PublishCommittedExpoEventServiceImpl(
     private val outbox: ExpoEventOutboxRepository,
     @Qualifier("outboxKafkaTemplate") private val kafka: KafkaTemplate<String, String>,
+    private val kafkaPublishMetrics: KafkaPublishMetrics,
     private val mapper: ObjectMapper,
     registry: MeterRegistry,
 ) : PublishCommittedExpoEventService {
@@ -54,7 +56,9 @@ class PublishCommittedExpoEventServiceImpl(
             publication = claimed
             val message =
                 ExpoChangedEvent.message(mapper, claimed.eventId, claimed.sequence, claimed.createdAt, claimed.expoId, claimed.snapshot)
-            kafka.send(ExpoChangedEvent.TOPIC, claimed.expoId, message).get(PUBLISH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            kafkaPublishMetrics.record(ExpoChangedEvent.TOPIC) {
+                kafka.send(ExpoChangedEvent.TOPIC, claimed.expoId, message).get(PUBLISH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            }
             outbox.published(claimed)
             success.increment()
         } catch (exception: Exception) {

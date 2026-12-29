@@ -48,6 +48,7 @@ class PromotionOfferScheduler(
     private val preregisterWaitlist: PreregisterWaitlist,
     private val ledger: PreregisterSessionLedger,
     @Qualifier("promotionOfferProducer") private val producer: KafkaTemplate<String, String>,
+    private val kafkaPublishMetrics: KafkaPublishMetrics,
     private val mapper: ObjectMapper,
     private val clock: Clock,
 ) {
@@ -71,9 +72,8 @@ class PromotionOfferScheduler(
                     continue
                 }
                 offers.publish(id) { eventId ->
-                    producer
-                        .send(TOPIC, eventId.toString(), mapper.writeValueAsString(PromotionOfferEvent(1, eventId, offer.id, offer.expoId)))
-                        .get(35, TimeUnit.SECONDS)
+                    val value = mapper.writeValueAsString(PromotionOfferEvent(1, eventId, offer.id, offer.expoId))
+                    kafkaPublishMetrics.record(TOPIC) { producer.send(TOPIC, eventId.toString(), value).get(35, TimeUnit.SECONDS) }
                 }
             } catch (exception: Exception) {
                 if (exception is InterruptedException || exception.cause is InterruptedException) {

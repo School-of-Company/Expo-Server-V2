@@ -1,3 +1,4 @@
+import type { KeyObject } from 'node:crypto';
 import * as jwt from 'jsonwebtoken';
 
 /**
@@ -9,7 +10,7 @@ import * as jwt from 'jsonwebtoken';
  */
 export function verifyAccessToken(
   token: string,
-  publicKey: string,
+  publicKey: KeyObject,
 ): jwt.JwtPayload {
   const payload = jwt.verify(token, publicKey, { algorithms: ['RS256'] });
   if (

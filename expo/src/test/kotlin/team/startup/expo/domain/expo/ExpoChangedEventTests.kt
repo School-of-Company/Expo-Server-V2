@@ -9,10 +9,10 @@ import team.startup.expo.domain.expo.messaging.ExpoEventSnapshot
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramChangePayload
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramDefinition
 import team.startup.expo.domain.expo.presentation.dto.response.ProgramMutation
-import team.startup.expo.domain.expo.presentation.dto.response.ProgramType
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.support.standardProgram
+import team.startup.expo.support.trainingProgram
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
 import java.util.UUID
@@ -28,10 +28,10 @@ class ExpoChangedEventTests {
             ExpoEventSnapshot.of(
                 expo,
                 listOf(
-                    StandardProgram(2, "일반 B", "2030-01-01T11:00", "2030-01-01T12:00", expo, group, null, "1관", 3),
-                    StandardProgram(1, "일반 A", "2030-01-01 09:00", "2030-01-01 10:00", expo, group, """{"formId":"f-1"}"""),
+                    trainingProgram(5, "연수", "2030-01-02T09:00", "2030-01-02T10:00", Category.CHOICE, expo, group, id = 3),
+                    standardProgram(2, "일반 B", "2030-01-01T11:00", "2030-01-01T12:00", expo, group, null, "1관", 3),
+                    standardProgram(1, "일반 A", "2030-01-01 09:00", "2030-01-01 10:00", expo, group, """{"formId":"f-1"}"""),
                 ),
-                listOf(TrainingProgram(5, "연수", "2030-01-02T09:00", "2030-01-02T10:00", Category.CHOICE, expo, group)),
                 listOf(
                     PreregisterSession(
                         7,
@@ -74,6 +74,10 @@ class ExpoChangedEventTests {
         json.path("standardPrograms")[1].path("revision").asLong() shouldBe 3
         json.path("standardPrograms")[1].path("groupId").asString() shouldBe group.toString()
         json.path("trainingPrograms")[0].path("category").asString() shouldBe "CHOICE"
+        // 유형별 배열의 id는 옛 ID 그대로이고, 통합 ID는 programId에 싣는다(#31).
+        json.path("standardPrograms")[0].path("programId").asLong() shouldBe 1
+        json.path("trainingPrograms")[0].path("id").asLong() shouldBe 5
+        json.path("trainingPrograms")[0].path("programId").asLong() shouldBe 3
         // 카테고리 없는 프로그램은 V46 이전 출석 동작을 규칙으로 싣는다.
         json.path("standardPrograms")[0].path("categoryId").isNull shouldBe true
         json.path("standardPrograms")[0].path("entryTimeCheck").asBoolean() shouldBe true
@@ -88,13 +92,14 @@ class ExpoChangedEventTests {
 
     @Test
     fun `진행 중인 프로그램 변경이 있으면 programChangePending과 바뀌는 프로그램의 pendingRevision을 싣는다`() {
-        val standard = StandardProgram(1, "일반", "2030-01-01T09:00", "2030-01-01T10:00", expo, group, null, null, 3)
-        val training = TrainingProgram(5, "연수", "2030-01-02T09:00", "2030-01-02T10:00", Category.CHOICE, expo, group)
+        val standard = standardProgram(1, "일반", "2030-01-01T09:00", "2030-01-01T10:00", expo, group, null, null, 3)
+        // 연수의 옛 ID가 일반 프로그램 ID와 같아도 pendingRevision은 유형별로 찾는다.
+        val training = trainingProgram(1, "연수", "2030-01-02T09:00", "2030-01-02T10:00", Category.CHOICE, expo, group, id = 2)
         val previous =
             ProgramDefinition("expo-1", ProgramType.STANDARD, 1, "일반", "2030-01-01T09:00", "2030-01-01T10:00", null, group, null, 3)
         val change = ProgramChangePayload(listOf(ProgramMutation(previous, previous.copy(title = "수정", revision = 4))))
 
-        val snapshot = ExpoEventSnapshot.of(expo, listOf(standard), listOf(training), emptyList(), mapper, change)
+        val snapshot = ExpoEventSnapshot.of(expo, listOf(standard, training), emptyList(), mapper, change)
 
         snapshot.expo.programChangePending shouldBe true
         snapshot.standardPrograms[0].pendingRevision shouldBe 4
@@ -103,7 +108,7 @@ class ExpoChangedEventTests {
 
     @Test
     fun `프로그램을 바꾸지 않는 진행 중 변경도 programChangePending은 true다`() {
-        val snapshot = ExpoEventSnapshot.of(expo, emptyList(), emptyList(), emptyList(), mapper, ProgramChangePayload(emptyList()))
+        val snapshot = ExpoEventSnapshot.of(expo, emptyList(), emptyList(), mapper, ProgramChangePayload(emptyList()))
 
         snapshot.expo.programChangePending shouldBe true
     }
@@ -112,14 +117,14 @@ class ExpoChangedEventTests {
     fun `삭제 중인 박람회는 deleting이 true다`() {
         expo.markDeleting()
 
-        val snapshot = ExpoEventSnapshot.of(expo, emptyList(), emptyList(), emptyList(), mapper)
+        val snapshot = ExpoEventSnapshot.of(expo, emptyList(), emptyList(), mapper)
 
         snapshot.expo.deleting shouldBe true
     }
 
     @Test
     fun `메시지는 봉투 필드와 스냅샷을 한 객체로 합친다`() {
-        val snapshot = mapper.writeValueAsString(ExpoEventSnapshot.of(expo, emptyList(), emptyList(), emptyList(), mapper))
+        val snapshot = mapper.writeValueAsString(ExpoEventSnapshot.of(expo, emptyList(), emptyList(), mapper))
 
         val message =
             mapper.readTree(

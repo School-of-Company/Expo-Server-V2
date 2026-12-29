@@ -6,6 +6,7 @@ import {
   createTestApp,
   getHttpServer,
   instance,
+  UNUSED_JWT_PUBLIC_KEY,
 } from './support/gateway-test-app';
 import type { GatewayConfig } from '../src/bootstrap/gateway-config.types';
 
@@ -31,7 +32,7 @@ describe('Rate limiting (e2e)', () => {
 
   beforeEach(async () => {
     const gatewayConfig: GatewayConfig = {
-      jwt: { publicKey: 'unused-in-this-test' },
+      jwt: { publicKey: UNUSED_JWT_PUBLIC_KEY },
       eureka: { serviceUrl: 'http://unused:8761/eureka' },
       routing: { prefixes: { '/anything': 'expo-form-server' } },
       rateLimit: { ttlSeconds: 60, limit: 2 },

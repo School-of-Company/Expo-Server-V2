@@ -29,14 +29,12 @@ import team.startup.expo.domain.expo.service.GetAdminApplicationCancelAccessServ
 import team.startup.expo.domain.expo.service.GetAdminApplicationPromoteAccessService
 import team.startup.expo.domain.expo.service.GetAdminChangeHistoryService
 import team.startup.expo.domain.expo.service.GetAdminExpoAccessService
-import team.startup.expo.domain.standard.entity.StandardProgram
-import team.startup.expo.domain.standard.repository.StandardProgramRepository
+import team.startup.expo.domain.program.entity.Category
+import team.startup.expo.domain.program.entity.ProgramType
+import team.startup.expo.domain.program.repository.ProgramRepository
 import team.startup.expo.domain.standard.service.GetStandardProgramParticipantsService
 import team.startup.expo.domain.standard.service.StandardDependenciesClient
-import team.startup.expo.domain.training.entity.Category
-import team.startup.expo.domain.training.entity.TrainingProgram
 import team.startup.expo.domain.training.presentation.dto.request.TrainingProgramBatchRequest
-import team.startup.expo.domain.training.repository.TrainingProgramRepository
 import team.startup.expo.domain.training.service.GetTrainingProgramBatchService
 import team.startup.expo.domain.training.service.GetTrainingProgramListService
 import team.startup.expo.domain.training.service.GetTrainingProgramTraineesService
@@ -44,6 +42,9 @@ import team.startup.expo.domain.training.service.TrainingDependenciesClient
 import team.startup.expo.global.attendance.ProgramAttendanceClient
 import team.startup.expo.global.exception.ExpectedException
 import team.startup.expo.support.TestJwt
+import team.startup.expo.support.TypedProgramRepository
+import team.startup.expo.support.standardProgram
+import team.startup.expo.support.trainingProgram
 
 @SpringBootTest(properties = ["eureka.client.enabled=false"])
 @EntityScan("team.startup.expo.domain")
@@ -57,9 +58,12 @@ class ReadServiceTransactionPostgresTests {
 
     @Autowired private lateinit var promoteGrants: AdminApplicationPromoteAccessRepository
 
-    @Autowired private lateinit var standardPrograms: StandardProgramRepository
+    @Autowired
+    private lateinit var programRepository: ProgramRepository
 
-    @Autowired private lateinit var trainingPrograms: TrainingProgramRepository
+    private val standardPrograms by lazy { TypedProgramRepository(programRepository, ProgramType.STANDARD) }
+
+    private val trainingPrograms by lazy { TypedProgramRepository(programRepository, ProgramType.TRAINING) }
 
     @Autowired private lateinit var expoAccess: GetAdminExpoAccessService
 
@@ -110,9 +114,9 @@ class ReadServiceTransactionPostgresTests {
         val expo = saveExpo("standard-reads")
         val program =
             standardPrograms.saveAndFlush(
-                StandardProgram(title = "standard", startedAt = "2030-01-01T09:00", endedAt = "2030-01-01T10:00", expo = expo),
+                standardProgram(title = "standard", startedAt = "2030-01-01T09:00", endedAt = "2030-01-01T10:00", expo = expo),
             )
-        val id = requireNotNull(program.id)
+        val id = program.legacyId
         val calls = mutableListOf<String>()
         `when`(standard.applications(id)).thenAnswer {
             assertNoDatabaseTransaction()
@@ -143,7 +147,7 @@ class ReadServiceTransactionPostgresTests {
         val expo = saveExpo("training-reads")
         val program =
             trainingPrograms.saveAndFlush(
-                TrainingProgram(
+                trainingProgram(
                     title = "training",
                     startedAt = "2030-01-01T09:00",
                     endedAt = "2030-01-01T10:00",
@@ -151,7 +155,7 @@ class ReadServiceTransactionPostgresTests {
                     expo = expo,
                 ),
             )
-        val id = requireNotNull(program.id)
+        val id = program.legacyId
         val calls = mutableListOf<String>()
         `when`(training.applications(id)).thenAnswer {
             assertNoDatabaseTransaction()
@@ -183,7 +187,7 @@ class ReadServiceTransactionPostgresTests {
         val other = saveExpo("training-batch-other")
         val program =
             trainingPrograms.saveAndFlush(
-                TrainingProgram(
+                trainingProgram(
                     title = "batch training",
                     startedAt = "2030-01-01 09:00",
                     endedAt = "2030-01-01 10:00",
@@ -193,7 +197,7 @@ class ReadServiceTransactionPostgresTests {
                     revision = 3,
                 ),
             )
-        val id = requireNotNull(program.id)
+        val id = program.legacyId
 
         val listed = trainingList.execute(expo.id).single()
         val batch = trainingBatch.execute(expo.id, TrainingProgramBatchRequest(listOf(id, id)))

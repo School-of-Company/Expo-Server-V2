@@ -1,4 +1,11 @@
 import {
+  context as otelContext,
+  ROOT_CONTEXT,
+  trace,
+  TraceFlags,
+} from '@opentelemetry/api';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+import {
   createTraceContext,
   currentTrace,
   runWithTrace,
@@ -76,6 +83,28 @@ describe('trace context', () => {
       expect(outgoing).not.toHaveProperty('tracestate');
     },
   );
+
+  it('SDK가 이 요청에 만든 span을 그대로 써서 로그 traceId가 내보낸 trace id와 같다', () => {
+    otelContext.setGlobalContextManager(
+      new AsyncLocalStorageContextManager().enable(),
+    );
+    const requestSpan = {
+      traceId: TRACE_ID,
+      spanId: SPAN_ID,
+      traceFlags: TraceFlags.SAMPLED,
+    };
+    try {
+      otelContext.with(trace.setSpanContext(ROOT_CONTEXT, requestSpan), () => {
+        expect(
+          createTraceContext({
+            traceparent: `00-${'1'.repeat(32)}-${SPAN_ID}-01`,
+          }),
+        ).toEqual(requestSpan);
+      });
+    } finally {
+      otelContext.disable();
+    }
+  });
 
   it('runWithTrace 안(비동기 포함)에서만 현재 trace가 보인다', async () => {
     const context = createTraceContext();

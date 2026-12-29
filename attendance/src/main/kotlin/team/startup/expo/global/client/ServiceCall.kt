@@ -19,14 +19,15 @@ import java.net.UnknownHostException
  *
  * [onOutcomeUnknown]이 있으면, 요청이 상대에게 닿았을 수 있는데 응답을 받지 못한 실패([isOutcomeUnknown])일 때 503 대신 그것을
  * 실행한다(예외를 던져야 한다). 쓰기 호출이 실제로 반영됐는지 호출자가 다시 확인할 때 쓴다.
- * [onCircuitOpen]이 있으면 회로가 열려 상대를 부르지 않았을 때 503 대신 그것을 실행한다(예외를 던져야 한다).
+ * [onNotSent]이 있으면 회로가 열렸거나 입장 스캔의 시간 예산([EntryScanBudget])이 끝나 상대를 부르지 않았을 때 503 대신 그것을
+ * 실행한다(예외를 던져야 한다).
  */
 fun <T> CircuitBreaker.callService(
     service: String,
     notFound: ExpectedException? = null,
     onConflict: (() -> Nothing)? = null,
     onOutcomeUnknown: (() -> Nothing)? = null,
-    onCircuitOpen: (() -> Nothing)? = null,
+    onNotSent: (() -> Nothing)? = null,
     block: () -> T,
 ): T {
     val start = System.nanoTime()
@@ -42,7 +43,12 @@ fun <T> CircuitBreaker.callService(
     } catch (e: CallNotPermittedException) {
         outcome = "circuit_open"
         val failure = unavailable(service, e, start)
-        onCircuitOpen?.invoke()
+        onNotSent?.invoke()
+        throw failure
+    } catch (e: EntryScanBudgetExhausted) {
+        outcome = "budget_exhausted"
+        val failure = unavailable(service, e, start)
+        onNotSent?.invoke()
         throw failure
     } catch (e: Exception) {
         outcome = "failure"

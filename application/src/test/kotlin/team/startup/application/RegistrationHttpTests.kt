@@ -133,6 +133,7 @@ class RegistrationHttpTests {
 
     @BeforeEach
     fun isolatePreregistrationPersistence() {
+        `when`(gateway.participantTypes(org.mockito.ArgumentMatchers.anyString())).thenReturn(ParticipantTypeFixtures.codes)
         // This class verifies form validation/serialization; PreregisterRegistrationHttpTests exercises the real reservation.
         org.mockito.Mockito
             .doAnswer { invocation ->
@@ -367,6 +368,8 @@ class RegistrationHttpTests {
         }
         verify(gateway, org.mockito.Mockito.times(invalid.size)).expoPeriod(EXPO_1)
         verify(gateway, org.mockito.Mockito.times(invalid.size)).form(EXPO_1, "TRAINEE", "FIELD", false)
+        // 문자열 세 값만 형식 검사를 지나 박람회의 참가자 유형 목록과 비교한다(#87).
+        verify(gateway, org.mockito.Mockito.times(3)).participantTypes(EXPO_1)
         verifyNoMoreInteractions(gateway)
     }
 
@@ -704,6 +707,8 @@ class RegistrationHttpTests {
             verify(gateway, org.mockito.Mockito.times(invalid.size)).form(EXPO_1, type, applicationType, applicationType == "PRE")
         }
         verify(gateway, org.mockito.Mockito.times(invalid.size * 3)).expoPeriod(EXPO_1)
+        // UNKNOWN, MIDDLE_HIGH_SCHOOL_STUDENT, " GENERAL "만 형식 검사를 지나 경로마다 참가자 유형 목록과 비교한다(#87).
+        verify(gateway, org.mockito.Mockito.times(3 * 3)).participantTypes(EXPO_1)
         verifyNoMoreInteractions(gateway)
     }
 
