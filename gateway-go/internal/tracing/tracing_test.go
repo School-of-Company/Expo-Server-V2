@@ -9,12 +9,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
 	"gateway-go/internal/config"
@@ -156,10 +162,9 @@ func TestSlowCollectorDoesNotBlock(t *testing.T) {
 		case <-r.Context().Done():
 		}
 	})
+	defer waitForProcessor(t) // 남은 고루틴이 다음 테스트의 로그에 쓴다
 	defer close(release)
-	var mu sync.Mutex
-	var out bytes.Buffer
-	log := slog.New(slog.NewJSONHandler(writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return out.Write(p) }), nil))
+	log, out := newLog()
 	tracer, err := Start(config.Tracing{Endpoint: c.URL + "/v1/traces", Probability: 1}, log)
 	if err != nil {
 		t.Fatal(err)
@@ -181,21 +186,20 @@ func TestSlowCollectorDoesNotBlock(t *testing.T) {
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("종료에 %v 걸렸다", took)
 	}
-	if mu.Lock(); !strings.Contains(out.String(), `"module":"OpenTelemetry"`) {
-		t.Errorf("버린 span 이 로그에 없다: %q", out.String())
+	if !strings.Contains(out.String(), `"module":"OpenTelemetry"`) {
+		t.Errorf("끝내지 못한 내보내기가 로그에 없다: %q", out)
 	}
-	mu.Unlock()
 }
 
 func TestExportFailureIsLogged(t *testing.T) {
 	c := newCollector(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
-	var out bytes.Buffer
-	tracer, _ := Start(config.Tracing{Endpoint: c.URL + "/v1/traces", Probability: 1}, slog.New(slog.NewJSONHandler(&out, nil)))
+	log, out := newLog()
+	tracer, _ := Start(config.Tracing{Endpoint: c.URL + "/v1/traces", Probability: 1}, log)
 	_, span := tracer.Server(t.Context(), "GET /", true)
 	span.End()
 	_ = tracer.Shutdown(t.Context())
 	if !strings.Contains(out.String(), `"level":"ERROR"`) || !strings.Contains(out.String(), `"module":"OpenTelemetry"`) {
-		t.Errorf("로그 %q", out.String())
+		t.Errorf("로그 %q", out)
 	}
 }
 
@@ -229,4 +233,91 @@ func TestDeadCollectorIsLoggedSoon(t *testing.T) {
 		t.Error("3초 안에 로그가 없다")
 	}
 	_ = tracer.Shutdown(t.Context())
+}
+
+// syncBuffer 는 SDK 의 고루틴이 쓰는 동안에도 읽을 수 있다.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func newLog() (*slog.Logger, *syncBuffer) {
+	out := &syncBuffer{}
+	return slog.New(slog.NewJSONHandler(out, nil)), out
+}
+
+// waitForProcessor 는 Shutdown 이 기다리지 못한 SDK 의 고루틴이 끝날 때까지 기다린다.
+func waitForProcessor(t *testing.T) {
+	stacks := make([]byte, 1<<20)
+	for range 500 {
+		if !bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("batchSpanProcessor")) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("SDK 의 고루틴이 끝나지 않았다\n%s", stacks[:runtime.Stack(stacks, true)])
+}
+
+// export 는 span 하나를 내보내고 남은 로그를 돌려준다.
+func export(t *testing.T, c *collector) string {
+	log, out := newLog()
+	tracer, err := Start(config.Tracing{Endpoint: c.URL + "/v1/traces", Probability: 1}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, span := tracer.Server(t.Context(), "GET /", true)
+	span.End()
+	_ = tracer.Shutdown(t.Context())
+	return out.String()
+}
+
+// 리다이렉트를 따라가면 302 는 GET 이 되어 span 이 조용히 사라지고, 307 은 같은 묶음을 10번 보낸다.
+func TestCollectorRedirectIsAFailure(t *testing.T) {
+	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect} {
+		var calls atomic.Int32
+		c := newCollector(t, func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1); r.Method == http.MethodPost {
+				http.Redirect(w, r, "/v1/traces", status)
+			}
+		})
+		if out := export(t, c); calls.Load() != 1 || !strings.Contains(out, strconv.Itoa(status)) {
+			t.Errorf("%d: 요청 %d번, 로그 %q", status, calls.Load(), out)
+		}
+	}
+}
+
+func TestCollectorErrorTextIsLimited(t *testing.T) {
+	c := newCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, strings.Repeat("가", 1<<20))
+	})
+	if out := export(t, c); !strings.Contains(out, "400 Bad Request") || len(out) > 1000 || !utf8.ValidString(out) || strings.Contains(out, `\ufffd`) {
+		t.Errorf("로그 %d바이트 %.300s", len(out), out)
+	}
+}
+
+// failing 은 span 을 받지 않았는데 끝내지 못하는 processor 다. 종료 시간을 다 쓴 SDK 가 그렇다.
+type failing struct{ sdktrace.SpanProcessor }
+
+func (failing) Shutdown(context.Context) error { return context.DeadlineExceeded }
+
+func TestShutdownWithoutSpansDoesNotClaimLoss(t *testing.T) {
+	log, out := newLog()
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { log.Error(err.Error()) }))
+	_ = New(failing{}, 0).Shutdown(t.Context())
+	if got := out.String(); !strings.Contains(got, "any spans still waiting are dropped") {
+		t.Errorf("%s", got)
+	}
 }

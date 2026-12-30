@@ -42,12 +42,17 @@ func Start(env config.Tracing, log *slog.Logger) (*Tracer, error) {
 	}
 	// 등록하지 않으면 내보내기 실패가 표준 log 로 나가 module 이 없다.
 	log = log.With("module", "OpenTelemetry")
-	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { log.Error(err.Error()) }))
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { log.Error(limit(err.Error())) }))
 
 	exporter, err := otlptracehttp.New(context.Background(),
 		otlptracehttp.WithEndpointURL(env.Endpoint),
 		// 기본 클라이언트는 HTTP_PROXY 를 따른다. 내부 서버를 부르므로 쓰지 않는다.
-		otlptracehttp.WithHTTPClient(&http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}),
+		// 리다이렉트를 따라가면 302 는 span 을 말없이 잃고 307 은 같은 묶음을 되풀이해 보낸다. 3xx 를 실패로 남긴다.
+		otlptracehttp.WithHTTPClient(&http.Client{
+			Transport:     &http.Transport{},
+			Timeout:       10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}),
 		// 재시도하는 동안에는 실패가 로그에 남지 않는다. 묶음 하나를 버리고 바로 알린다. 다음 묶음이 5초 안에 다시 시도한다.
 		otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}),
 	)
@@ -55,6 +60,16 @@ func Start(env config.Tracing, log *slog.Logger) (*Tracer, error) {
 		return nil, err
 	}
 	return New(sdktrace.NewBatchSpanProcessor(exporter), env.Probability), nil
+}
+
+// maxErrorText 는 로그 한 줄에 쓸 오류의 바이트 수다. SDK 는 수집기의 답을 통째로 오류에 싣는다.
+const maxErrorText = 500
+
+func limit(s string) string {
+	if len(s) <= maxErrorText {
+		return s
+	}
+	return strings.ToValidUTF8(s[:maxErrorText], "") + "..."
 }
 
 // New 는 끝난 span 을 processor 로 보낸다.
@@ -98,7 +113,7 @@ func (t *Tracer) Shutdown(ctx context.Context) error {
 	}
 	err := t.provider.Shutdown(ctx)
 	if err != nil {
-		otel.Handle(fmt.Errorf("spans were dropped at shutdown: %w", err))
+		otel.Handle(fmt.Errorf("tracing shutdown did not finish; any spans still waiting are dropped: %w", err))
 	}
 	return err
 }

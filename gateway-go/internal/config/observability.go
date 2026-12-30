@@ -87,8 +87,9 @@ func ReadTracingEnv(lookup func(string) (string, bool)) (Tracing, error) {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint != "" {
 		u, err := url.Parse(endpoint)
-		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			return Tracing{}, errors.New("Invalid OTLP_TRACING_ENDPOINT: must be an http(s) URL")
+		// SDK 는 계정과 쿼리를 말없이 버린다. 인증 없이 보내다 실패하는 것보다 시작하지 않는 편이 낫다. 비밀이므로 값은 싣지 않는다.
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" {
+			return Tracing{}, errors.New("Invalid OTLP_TRACING_ENDPOINT: must be an http(s) URL without credentials or a query")
 		}
 	}
 	raw, _ := lookup("TRACING_SAMPLING_PROBABILITY")

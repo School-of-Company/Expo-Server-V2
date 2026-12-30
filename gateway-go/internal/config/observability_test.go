@@ -83,10 +83,10 @@ func TestReadTracingEnv(t *testing.T) {
 			t.Errorf("%q %q: %v %v", tt.endpoint, tt.probability, got, err)
 		}
 	}
-	bad := map[string][]string{"OTLP_TRACING_ENDPOINT": {"alloy:4318", "not a url", "ftp://alloy/v1/traces", "http://"}, "TRACING_SAMPLING_PROBABILITY": {"-0.1", "1.5", "half", "NaN", "Inf"}}
+	bad := map[string][]string{"OTLP_TRACING_ENDPOINT": {"alloy:4318", "not a url", "ftp://alloy/v1/traces", "http://", "http://user:SECRET@alloy/v1/traces", "http://SECRET@alloy/v1/traces", "http://alloy/v1/traces?key=SECRET"}, "TRACING_SAMPLING_PROBABILITY": {"-0.1", "1.5", "half", "NaN", "Inf"}}
 	for name, values := range bad {
 		for _, value := range values {
-			if _, err := ReadTracingEnv(lookupIn(map[string]string{name: value})); err == nil || !strings.Contains(err.Error(), name) {
+			if _, err := ReadTracingEnv(lookupIn(map[string]string{name: value})); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "SECRET") {
 				t.Errorf("%s=%q: %v", name, value, err)
 			}
 		}
