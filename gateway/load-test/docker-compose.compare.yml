@@ -1,0 +1,53 @@
+# NestJS 와 Go 게이트웨이를 같은 조건으로 띄운다(#140). compare.mjs 와 compare-bench.mjs 가 쓴다.
+# 두 게이트웨이는 같은 코어에 고정하고 번갈아 부하를 준다. 백엔드는 지연이 거의 없는 Nginx 라서 게이트웨이가 병목이다.
+name: bench-gw-cmp
+
+x-gateway: &gateway
+  restart: on-failure
+  cpuset: ${GATEWAY_CPUSET:-1-4}
+  environment:
+    CONFIG_SERVER_URL: http://stubs:8888
+    PROFILE: ${PROFILE:-bench}
+    INSTANCE_HOSTNAME: gateway
+    INSTANCE_IP_ADDR: 127.0.0.1
+    PORT: "3000"
+    METRICS_HOST: 0.0.0.0
+    HTTP_ACCESS_LOG_ENABLED: "true"
+
+services:
+  nest:
+    <<: *gateway
+    image: bench-gw-nest:local
+    build: ..
+    ports: ["127.0.0.1:19300:3000", "127.0.0.1:19464:9464"]
+
+  go:
+    <<: *gateway
+    image: bench-gw-go:local
+    build: ../../gateway-go
+    ports: ["127.0.0.1:19301:3000", "127.0.0.1:19465:9464"]
+
+  stubs:
+    image: node:26.15-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
+    cpuset: "0"
+    init: true
+    command: ["node", "/load-test/compare-stubs.mjs"]
+    volumes: ["./:/load-test:ro"]
+    networks: { default: { ipv4_address: 172.30.140.11 } }
+
+  backend:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    cpuset: "5"
+    volumes: ["./compare-backend.conf:/etc/nginx/nginx.conf:ro"]
+    networks: { default: { ipv4_address: 172.30.140.10 } }
+
+  k6:
+    image: grafana/k6:1.4.2
+    profiles: [run]
+    cpuset: "6-9"
+    entrypoint: ["k6"]
+    volumes: ["./k6:/scripts:ro", "./results:/results"]
+
+networks:
+  default:
+    ipam: { config: [{ subnet: 172.30.140.0/24 }] }
