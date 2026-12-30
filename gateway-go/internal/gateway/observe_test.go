@@ -332,7 +332,7 @@ func TestFailureLine(t *testing.T) {
 		if want := `{"app":"app","client":{},"elapsedMs":0,"error":"ECONNREFUSED","level":"ERROR","message":"upstream_error","method":"GET","module":"app","service":"expo-gateway","status":502,"target":"http://10.0.0.2:2","upstream":{},"url":"/x/1"}`; string(text) != want {
 			t.Errorf("%s\nwant %s", text, want)
 		}
-		if strings.Contains(o.log.String(), "010") || strings.Contains(o.log.String(), "secret") {
+		if strings.Contains(o.log.String(), "phone") || strings.Contains(o.log.String(), "secret") {
 			t.Errorf("쿼리나 토큰이 로그에 있다: %s", o.log)
 		}
 		o.wantSeries(`gateway_upstream_retries_total{app="app"} 1`, `gateway_upstream_connect_failures_total{app="app",reason="refused"} 2`)

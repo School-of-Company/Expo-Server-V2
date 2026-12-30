@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -292,7 +291,7 @@ func TestCollectorRedirectIsAFailure(t *testing.T) {
 				http.Redirect(w, r, "/v1/traces", status)
 			}
 		})
-		if out := export(t, c); calls.Load() != 1 || !strings.Contains(out, strconv.Itoa(status)) {
+		if out := export(t, c); calls.Load() != 1 || !strings.Contains(out, http.StatusText(status)) {
 			t.Errorf("%d: 요청 %d번, 로그 %q", status, calls.Load(), out)
 		}
 	}
