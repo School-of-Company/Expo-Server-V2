@@ -1,14 +1,13 @@
 ---
 paths:
-  - "spo/src/main/kotlin/**"
-  - "spo/src/test/kotlin/**"
-  - "spo/src/main/resources/logback-spring.xml"
-  - "spo/src/main/resources/application*.yaml"
+  - "spo/src/**"
+  - "spo/tests/**"
 ---
 
 # Logging
 
-- Every stdout line is one JSON object (`logback-spring.xml`, `LogstashEncoder`) with `@timestamp`, `level`, `service`, `module`, and `message`. Nothing else goes to stdout; the Spring banner is off. This is the format shared by all Expo services, so fix the service output rather than adding parser fallbacks.
-- `module` comes from the logger name through `ModuleNameConverter`, never from the call site.
-- Only under the `local` Spring profile, the same JSON is also written to `${EXPO_LOG_DIR:-~/.expo/logs}/expo-spo-server/app.log` for the local log collector. Without that profile nothing is written to disk.
-- `HttpAccessLogFilter` writes one line per request (`<METHOD> <path> status: <code> (<ms>ms)`, module `HttpAccess`). Query strings, headers, cookies, and bodies are never logged. `/actuator/**` is skipped. Disable with `LOGGING_HTTP_ACCESS_ENABLED=false`.
+- Every stdout line is one JSON object (`JsonFormatter` in `logging.py`) with `@timestamp`, `level`, `service`, `module`, and `message`. uvicorn logs go through the same formatter. This is the format shared by all Expo services, so fix the service output rather than adding parser fallbacks.
+- `level` uses the Expo values (`WARNING` is written as `WARN`, `CRITICAL` as `ERROR`). `stack_trace` starts with `<ExceptionName>: <message>` so the error alert can group by exception.
+- `module` comes from the logger name (`spo.<feature>` gives `<feature>`), so log with `logging.getLogger(__name__)`.
+- Unhandled exceptions are logged once by uvicorn; do not log them again in an exception handler.
+- Logs go to stdout only. The old `local`-profile file copy (`~/.expo/logs/...`) was not carried over.
