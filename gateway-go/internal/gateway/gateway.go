@@ -18,7 +18,7 @@ import (
 
 // New 는 요청 처리 파이프라인을 만든다. 각 단계는 다음 단계를 받아 감싸는 함수이고, 아래에서 위로 읽으면 실행 순서다.
 //
-//	enter(추적, 로그, 메트릭) → ready → (#136 CORS → 요청 제한) → (#139 문서) → auth.Require → health → forward
+//	enter(추적, 로그, 메트릭) → ready → (#136 CORS → 요청 제한) → authorizeDocs → auth.Require → health → serveDocs → forward
 func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger, telemetry Telemetry) (http.Handler, error) {
 	verifier, err := auth.NewVerifier(cfg.JWTPublicKey)
 	if err != nil {
@@ -28,8 +28,9 @@ func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger, telem
 	observer := &observer{telemetry, log, cfg.Docs}
 
 	handler := forward(balancer, newProxy(), log.With("module", "Proxy"), observer)
+	handler = serveDocs(cfg.Docs, handler)
 	handler = health(handler)
-	handler = auth.Require(verifier, cfg.PublicPaths, handler)
+	handler = authorizeDocs(cfg.Docs, observer, handler, auth.Require(verifier, cfg.PublicPaths, handler))
 	handler = ready(handler)
 	return enter(cfg.Prefixes, observer, handler), nil
 }

@@ -118,7 +118,7 @@ func gatewayConfig(t *testing.T, publicPaths string) *config.Config {
 	body, _ := json.Marshal(map[string]any{
 		"jwt":         map[string]string{"publicKey": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))},
 		"eureka":      map[string]string{"serviceUrl": "http://unused:8761/eureka"},
-		"routing":     map[string]any{"prefixes": map[string]string{"/forms": "expo-form-server", "/auth": "expo-auth-server", "/forms/special": "special", "/empty": ""}},
+		"routing":     map[string]any{"prefixes": map[string]string{"/forms": "expo-form-server", "/auth": "expo-auth-server", "/forms/special": "special", "/empty": "", "/attendance": "expo-attention-server"}},
 		"publicPaths": json.RawMessage(publicPaths),
 	})
 	cfg, err := config.Parse(body)
