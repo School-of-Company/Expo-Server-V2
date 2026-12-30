@@ -30,8 +30,10 @@ class JsonFormatter(logging.Formatter):
             "logger_name": record.name,
             "message": record.getMessage(),
         }
-        if record.exc_info:
-            line["stack_trace"] = self.formatException(record.exc_info)
+        if record.exc_info and record.exc_info[0]:
+            # 오류 알림은 stack_trace의 첫 단어를 예외 이름으로 쓴다. Java처럼 "예외: 메시지"로 시작하게 한다
+            exc_type, exc, _ = record.exc_info
+            line["stack_trace"] = f"{exc_type.__name__}: {exc}\n{self.formatException(record.exc_info)}"
         return json.dumps(line, ensure_ascii=False)
 
 

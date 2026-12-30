@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 
 from spo.logging import JsonFormatter, module_of
 
@@ -27,3 +28,12 @@ def test_formatter_writes_one_json_line_with_required_keys():
 def test_critical_is_written_as_error():
     record = logging.LogRecord("spo.health", logging.CRITICAL, __file__, 1, "x", (), None)
     assert json.loads(JsonFormatter().format(record))["level"] == "ERROR"
+
+
+def test_stack_trace_starts_with_exception_name():
+    try:
+        raise ValueError("잘못된 값")
+    except ValueError:
+        record = logging.LogRecord("spo.health", logging.ERROR, __file__, 1, "x", (), sys.exc_info())
+    stack = json.loads(JsonFormatter().format(record))["stack_trace"]
+    assert stack.startswith("ValueError: 잘못된 값\nTraceback (most recent call last):")
