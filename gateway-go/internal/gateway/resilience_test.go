@@ -295,6 +295,56 @@ func TestClientThatStopsReadingIsClosed(t *testing.T) {
 	})
 }
 
+// 서비스가 응답을 다 보냈거나 게이트웨이가 직접 답할 때도 받지 않는 클라이언트를 끊는다.
+func TestClientThatNeverReadsShortAnswerIsClosed(t *testing.T) {
+	for name, raw := range map[string]string{"서비스 응답": get, "게이트웨이 응답": "GET /ready HTTP/1.1\r\nHost: a\r\n\r\n"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, service(t, func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Length", "3001") // 게이트웨이가 마지막 조각과 함께 끝을 안다
+					begin(w)
+					_, _ = w.Write(make([]byte, 3000))
+				}))
+				conn, reader := f.dial()
+				_, _ = io.WriteString(conn, raw)
+				if name == "서비스 응답" { // begin 의 조각까지만 읽는다
+					if _, err := http.ReadResponse(reader, nil); err != nil {
+						t.Fatal(err)
+					}
+					_, _ = reader.ReadByte()
+				}
+				time.Sleep(upstreamTimeout + time.Second)
+				if rest, _ := io.ReadAll(reader); len(rest) != 0 {
+					t.Errorf("61초 뒤에도 연결이 열려 있어 %d바이트를 받았다", len(rest))
+				}
+				if f.log.String() != "" {
+					t.Errorf("로그: %s", f.log)
+				}
+				f.wantFree()
+			})
+		})
+	}
+}
+
+// 앞 응답의 쓰기 기한이 남아 같은 연결의 다음 응답을 끊으면 안 된다.
+func TestNextResponseOnConnectionIsNotCut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const events = 5
+		f := newFixture(t, service(t, func(w http.ResponseWriter, r *http.Request) {
+			for range events {
+				_, _ = io.WriteString(w, "x")
+				_ = http.NewResponseController(w).Flush()
+				time.Sleep(upstreamTimeout / 2)
+			}
+		}))
+		conn, reader := f.dial()
+		for range 2 {
+			_, _ = io.WriteString(conn, get)
+			f.want("이어진 요청", 200, strings.Repeat("x", events))(read(reader))
+		}
+	})
+}
+
 // 격리가 끝난 뒤 본문 있는 요청이 죽은 인스턴스로 몰리지 않는다.
 func TestQuarantineEndDoesNotFailManyRequests(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

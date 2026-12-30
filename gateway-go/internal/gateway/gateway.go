@@ -58,6 +58,10 @@ func enter(prefixes map[string]string, next http.Handler) http.Handler {
 		if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
 			panic(err) // Unwrap 이 없는 ResponseWriter 로 감싼 코드 오류다
 		}
+		// 앞 요청이 남긴 쓰기 기한을 푼다. 핸들러가 끝나면 net/http 가 버퍼에 남은 응답을 보내므로 그때 다시 건다.
+		client := http.NewResponseController(w)
+		_ = client.SetWriteDeadline(time.Time{})
+		defer limitWrite(client)
 		w = &response{ResponseWriter: w, request: r, close: len(r.TransferEncoding) > 0}
 		if r.RequestURI == "*" {
 			cannot(w, r.Method, "*")
@@ -75,6 +79,11 @@ func enter(prefixes map[string]string, next http.Handler) http.Handler {
 		view.App = resolve(prefixes, view.Path)
 		next.ServeHTTP(w, request.With(r, view))
 	})
+}
+
+// limitWrite 는 남은 응답을 받아 가지 않는 클라이언트를 끊을 기한을 둔다. 없으면 연결과 고루틴이 계속 남는다.
+func limitWrite(client *http.ResponseController) {
+	_ = client.SetWriteDeadline(time.Now().Add(upstreamTimeout))
 }
 
 // response 는 마지막 응답 헤더를 보내기 직전에 헤더를 맞춘다. 먼저 넣어 두면 안 된다. ReverseProxy 가 1xx 응답을 받으면

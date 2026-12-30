@@ -152,9 +152,12 @@ func (x *exchange) startResponse(res *http.Response) error {
 	return nil
 }
 
-// endUpstream 은 응답을 다 받았을 때 부른다. 남은 일은 클라이언트에 보내는 것뿐이라 자리와 제한 시간이 필요 없다.
+// endUpstream 은 응답을 다 받았을 때 부른다. 남은 일은 마지막 조각을 클라이언트에 보내는 것뿐이라 자리를 돌려주고 쓰기 기한만 둔다.
 func (x *exchange) endUpstream() {
 	x.stopIdle()
+	if x.ctx.Err() == nil { // 이미 취소됐으면 쓰기를 바로 끝내게 둔다
+		limitWrite(x.client)
+	}
 	x.free()
 }
 
