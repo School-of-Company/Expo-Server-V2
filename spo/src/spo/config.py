@@ -4,8 +4,8 @@ SERVICE_NAME = "expo-spo-server"
 
 
 class Settings(BaseSettings):
-    # 환경 변수가 우선이고, .env는 로컬 실행에서만 읽는다(없어도 된다)
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # 환경 변수가 우선이고, .env는 로컬 실행에서만 읽는다(없어도 된다). 빈 값은 기본값을 쓴다
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     server_address: str = "127.0.0.1"
     server_port: int = 8085
@@ -16,3 +16,9 @@ class Settings(BaseSettings):
     postgres_db: str = "expo_spo"
     postgres_user: str = "expo"
     postgres_password: str
+
+    # Auth 서버(Expo-User-Server) 액세스 토큰 서명 검증용 RS256 공개키(SPKI PEM). 비어 있으면 기동에 실패한다
+    jwt_public_key: str = ""
+
+    # 요청 1건당 접근 로그 1줄(module=HttpAccess)
+    logging_http_access_enabled: bool = True
