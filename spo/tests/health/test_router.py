@@ -25,12 +25,13 @@ def test_readiness_is_up_when_db_answers():
             assert response.json() == {"status": "UP"}
 
 
-def test_readiness_is_down_but_liveness_up_when_db_is_unreachable():
+def test_readiness_is_down_but_liveness_up_when_db_is_unreachable(caplog):
     # 닫힌 포트라 연결이 바로 거부된다
     with client(postgres_port=1) as c:
         response = c.get("/actuator/health/readiness")
         assert response.status_code == 503
         assert response.json() == {"status": "DOWN"}
+        assert any(r.message.startswith("DB 확인 실패: ") for r in caplog.records)
         assert c.get("/actuator/health/liveness").status_code == 200
 
 
