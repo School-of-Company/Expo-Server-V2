@@ -66,6 +66,27 @@ class FieldVisitPersistenceTests {
     }
 
     @Test
+    fun `일행 이력은 참가자와 방문일 순서이고 중복 ID와 다른 박람회 이력은 섞이지 않는다`() {
+        val expoId = UUID.randomUUID()
+        val day = LocalDate.of(2026, 10, 22)
+        transactions.execute {
+            visits.activate(expoId, 10, day.plusDays(1), UUID.randomUUID())
+            visits.activate(expoId, 2, day.plusDays(1), UUID.randomUUID())
+            visits.activate(expoId, 10, day, UUID.randomUUID())
+            visits.activate(expoId, 2, day, UUID.randomUUID())
+            visits.activate(expoId, 3, day, UUID.randomUUID())
+            visits.activate(UUID.randomUUID(), 2, day, UUID.randomUUID())
+        }
+        val found = visits.findByParticipants(expoId, listOf(10, 2, 10))
+        assertEquals(
+            listOf(2L to day, 2L to day.plusDays(1), 10L to day, 10L to day.plusDays(1)),
+            found.map { it.participantId to it.visitDate },
+        )
+        assertTrue(found.all { it.expoId == expoId })
+        assertTrue(visits.findByParticipants(expoId, emptyList()).isEmpty())
+    }
+
+    @Test
     fun `취소 전달중 재활성화 금지와 세대 CAS는 과거 재시도로부터 새 등록을 보호한다`() {
         val original =
             requireNotNull(transactions.execute { visits.activate(UUID.randomUUID(), 42, LocalDate.of(2026, 10, 22), UUID.randomUUID()) })
