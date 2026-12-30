@@ -18,7 +18,7 @@ import (
 
 // New 는 요청 처리 파이프라인을 만든다. 각 단계는 다음 단계를 받아 감싸는 함수이고, 아래에서 위로 읽으면 실행 순서다.
 //
-//	enter(추적, 로그, 메트릭) → ready → (#136 CORS → 요청 제한) → (#139 문서) → auth.Require → health → forward
+//	enter(추적, 로그, 메트릭) → ready → cors → rateLimit → (#139 문서) → auth.Require → health → forward
 func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger, telemetry Telemetry) (http.Handler, error) {
 	verifier, err := auth.NewVerifier(cfg.JWTPublicKey)
 	if err != nil {
@@ -30,6 +30,8 @@ func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger, telem
 	handler := forward(balancer, newProxy(), log.With("module", "Proxy"), observer)
 	handler = health(handler)
 	handler = auth.Require(verifier, cfg.PublicPaths, handler)
+	handler = rateLimit(cfg, observer, handler)
+	handler = cors(cfg.AllowedOrigins, handler)
 	handler = ready(handler)
 	return enter(cfg.Prefixes, observer, handler), nil
 }
@@ -101,10 +103,14 @@ type response struct {
 	// net/http 가 Content-Length 를 지워 구별할 수 없으므로 모두 답한 뒤 연결을 닫는다.
 	close   bool
 	traceID string
+	edits   []func(http.Header)
 
 	status int
 	failed bool
 }
+
+// onHeader 는 마지막 응답 헤더를 보내기 직전에 부를 함수를 더한다. 서비스가 보낸 헤더도 이때 볼 수 있다.
+func (w *response) onHeader(edit func(http.Header)) { w.edits = append(w.edits, edit) }
 
 // Unwrap 은 http.ResponseController 가 원래 ResponseWriter 를 찾게 한다.
 func (w *response) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -119,6 +125,9 @@ func (w *response) WriteHeader(status int) {
 	}
 	if w.close || draining(w.request) {
 		header.Set("Connection", "close")
+	}
+	for _, edit := range w.edits {
+		edit(header)
 	}
 	header.Set("X-Trace-Id", w.traceID)
 	if w.status == 0 {
@@ -176,17 +185,18 @@ func ready(next http.Handler) http.Handler {
 }
 
 func isReady(r *http.Request, view *request.View) bool {
-	return view.Path == "/ready" && (r.Method == http.MethodGet || r.Method == http.MethodHead)
+	return view.Path == "/ready" && isRead(r.Method)
 }
+
+func isRead(method string) bool { return method == http.MethodGet || method == http.MethodHead }
 
 // health 는 `GET /health` 에 직접 답한다. 이 비교만 Express 라우팅처럼 대소문자를 구별하지 않는다.
 // `/health` 의 다른 메서드와 하위 경로는 서비스로 보내지 않는다. NestJS 처럼 소문자 경로만 해당한다.
 func health(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		view := request.From(r)
-		isHealth := strings.EqualFold(strings.TrimSuffix(view.Path, "/"), "/health")
 		switch {
-		case isHealth && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		case isHealth(r, view):
 			respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		case request.HasPrefix(view.Path, "/health"):
 			cannot(w, r.Method, view.Path+view.Query)
@@ -194,6 +204,10 @@ func health(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+func isHealth(r *http.Request, view *request.View) bool {
+	return strings.EqualFold(strings.TrimSuffix(view.Path, "/"), "/health") && isRead(r.Method)
 }
 
 // cannot 은 NestJS 가 처리할 컨트롤러가 없을 때 보내는 404 다.

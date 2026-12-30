@@ -129,6 +129,17 @@ func (o *observer) isDocsSource(path string) bool {
 	return o.docs != nil && slices.ContainsFunc(o.docs.Services, func(service config.DocsService) bool { return service.URL == path })
 }
 
+// owner 는 요청을 따로 세는 묶음이다. 게이트웨이가 직접 답하는 화면이 아니면 모두 api 다.
+func (o *observer) owner(r *http.Request, view *request.View) string {
+	switch {
+	case isHealth(r, view):
+		return "health"
+	case o.docs != nil && isDocs(view.Path) && isRead(r.Method):
+		return "docs"
+	}
+	return "api"
+}
+
 func isDocs(path string) bool { return request.HasPrefix(path, "/docs") }
 
 // loggedPath 는 화면의 글자 순서를 바꾸는 바이트와, 비밀번호가 있을 수 있는 대상(`http:user:pw@host/x`)을 가린다.

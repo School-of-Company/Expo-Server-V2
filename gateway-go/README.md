@@ -2,7 +2,7 @@
 
 `gateway`(NestJS)를 대신할 Go 게이트웨이입니다. 환경 변수, 포트, config 서버 응답, 상태 코드, 응답 본문이 `gateway`와 같습니다.
 
-> **아직 배포하면 안 됩니다.** 요청 수 제한(#136)과 API 문서의 인증(#139)이 없습니다. 배포 워크플로도 일부러 두지 않았습니다.
+> **아직 배포하면 안 됩니다.** API 문서의 인증(#139)이 없습니다. 배포 워크플로도 일부러 두지 않았습니다.
 
 ## 기술 스택
 
@@ -88,7 +88,7 @@ go test -race ./...
 | 패키지 | 하는 일 |
 |---|---|
 | `main.go` | 시작 순서. 환경 변수, 설정, Eureka, 서버를 잇습니다 |
-| `internal/gateway` | 요청 처리 단계의 순서(`gateway.go`), 프록시(`proxy.go`), 요청 하나의 제한 시간과 본문과 자리(`exchange.go`), 정상 종료(`drain.go`), 요청 기록(`observe.go`) |
+| `internal/gateway` | 요청 처리 단계의 순서(`gateway.go`), CORS와 `Origin` 검사(`cors.go`), IP마다 요청 수 제한(`ratelimit.go`, `clientip.go`), 프록시(`proxy.go`), 요청 하나의 제한 시간과 본문과 자리(`exchange.go`), 정상 종료(`drain.go`), 요청 기록(`observe.go`) |
 | `internal/request` | 요청을 한 번 해석한 값 `View`, 차단 경로 판정 |
 | `internal/auth` | 공개 경로 판정, JWT 검증 |
 | `internal/upstream` | 인스턴스 선택과 격리, 동시 요청 상한, Eureka 답 캐시, 보내도 되는 주소 정책, 10초마다 UP 인스턴스 수를 세는 조회(`poller.go`) |
@@ -105,11 +105,11 @@ go test -race ./...
 
 | 이슈 | 자리 |
 |---|---|
-| #136 요청 제한, CORS, 클라이언트 IP | `gateway.New`에서 `ready`와 `auth.Require` 사이. 프록시 응답에 붙일 헤더는 `response.WriteHeader`에서 씁니다. 미리 넣으면 서비스가 1xx를 보낼 때 지워집니다. 설정은 `Config.RateLimit`, `AllowedOrigins`, `TrustedProxies`, `BFFToken`에 이미 있습니다 |
-| #139 API 문서 | `gateway.New`에서 #136의 요청 제한과 `auth.Require` 사이. 문서 요청은 `Authorization: Basic`을 쓰므로 `auth.Require` 뒤에 두면 401이 됩니다. 자격 증명이 맞으면 `Authorization`을 지우고 JWT 검사를 건너뜁니다. 설정은 `Config.Docs`에 있습니다 |
+| #139 API 문서 | `gateway.New`에서 `rateLimit`과 `auth.Require` 사이. 문서 요청은 `Authorization: Basic`을 쓰므로 `auth.Require` 뒤에 두면 401이 됩니다. 자격 증명이 맞으면 `Authorization`을 지우고 JWT 검사를 건너뜁니다. 설정은 `Config.Docs`에 있습니다 |
 
 ## 코드 규칙
 
+- 프록시 응답에 붙일 헤더는 `response.onHeader`로 넣습니다. 미리 넣으면 서비스가 1xx를 보낼 때 지워집니다.
 - 경로와 쿼리는 `request.View`에서만 읽습니다. `r.URL`을 다시 해석하면 차단, 인증, 라우팅이 서로 다른 경로를 볼 수 있습니다.
 - 신원 헤더는 `proxy.go`의 `rewrite` 마지막에서만 씁니다.
 - config 응답, 토큰, 키를 로그나 오류에 싣지 않습니다. 쿼리와 헤더도 싣지 않습니다. 경로는 `HttpAccess`, `Proxy` 줄과 span에만 `loggedPath`로 싣습니다.
