@@ -195,7 +195,7 @@ func TestHandlerPanicIsRecorded(t *testing.T) {
 		}
 		o.wantOne("panic", "GET /x status: 500 (0ms) -> app", "ERROR", 500)
 		got := o.lines("Server")
-		if len(got) != 1 || got[0]["error"] != "boom\nline" || !strings.Contains(fmt.Sprint(got[0]["stack_trace"]), "TestHandlerPanicIsRecorded") {
+		if len(got) != 1 || got[0]["message"] != "Request handler panicked: boom\nline" || !strings.Contains(fmt.Sprint(got[0]["stack_trace"]), "TestHandlerPanicIsRecorded") {
 			t.Errorf("panic 로그 %v", got)
 		}
 	})
@@ -220,6 +220,7 @@ func TestGatewayAnswersAreRecorded(t *testing.T) {
 		"PURGE /open/a":                    {"PURGE /open/a status: 404", `app="unmatched",method="OTHER",status="404"`},
 		"GET http://h/open/b?token=x":      {"GET /open/b status: 404", `app="unmatched",method="GET",status="404"`},
 		"POST /ready":                      {"POST /ready status: 401", `app="unmatched",method="POST",status="401"`},
+		"GET http:user:SECRET@h/x":         {"GET ? status: 401", `app="unmatched",method="GET",status="401"`},
 		"GET /health":                      {"", `app="gateway",method="GET",status="200"`},
 		"GET /health/x":                    {"", `app="gateway",method="GET",status="404"`},
 		"HEAD /ready":                      {"", `app="gateway",method="HEAD",status="200"`},
@@ -499,6 +500,83 @@ func TestRequestsCutByShutdownAreRecorded(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("로그 %s", o.log)
+		}
+	})
+}
+
+// 응답을 시작한 뒤에 클라이언트의 본문이 깨지거나 300초를 넘기면 서비스 장애가 아니다. 서비스의 응답이 깨지면 장애다.
+func TestFaultAfterResponseStarted(t *testing.T) {
+	early := func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).EnableFullDuplex()
+		begin(w)
+		go func() { _, _ = io.Copy(io.Discard, r.Body) }()
+		for r.Context().Err() == nil { // 계속 보내서 60초 제한이 300초 제한보다 먼저 오지 않게 한다
+			_, _ = io.WriteString(w, "x")
+			_ = http.NewResponseController(w).Flush()
+			time.Sleep(time.Second)
+		}
+	}
+	const chunked = "POST /x HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n"
+	broken := func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, _ := http.NewResponseController(w).Hijack()
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n")
+		time.Sleep(time.Millisecond)
+		_, _ = io.WriteString(conn, "zz\r\n")
+		conn.Close()
+	}
+	for name, tc := range map[string]struct {
+		first, rest string
+		handle      http.HandlerFunc
+		failures    int
+	}{
+		"클라이언트의 깨진 chunk": {chunked, "zz\r\n", early, 0},
+		"요청 제한 시간":        {chunked, "", early, 0},
+		"서비스의 깨진 chunk":   {get, "", broken, 1},
+		"업로드 중 서비스가 깨짐":   {chunked, "", broken, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				o := observe(t, service(t, tc.handle))
+				conn, reader := o.dial()
+				_, _ = io.WriteString(conn, tc.first)
+				res, err := http.ReadResponse(reader, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				go func() { _, _ = io.WriteString(conn, tc.rest) }()
+				_, _ = io.ReadAll(res.Body)
+				time.Sleep(settle)
+				if got := o.lines("Proxy"); len(got) != tc.failures {
+					t.Errorf("장애 로그 %v, want %d줄", got, tc.failures)
+				}
+				clients := 0
+				for _, span := range o.spans.GetSpans() {
+					if span.SpanKind.String() == "client" {
+						if clients++; (span.Status.Code == codes.Error) != (tc.failures > 0) {
+							t.Errorf("서비스로 보낸 span %v", span.Status)
+						}
+					}
+				}
+				if clients != 1 {
+					t.Errorf("서비스로 보낸 span %d개", clients)
+				}
+				o.wantFree()
+			})
+		})
+	}
+}
+
+// 서비스의 101 은 클라이언트에 502 가 된다. 장애 로그도 502 여야 한다.
+func TestSwitchingProtocolsIsLoggedAs502(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := observe(t, service(t, func(w http.ResponseWriter, _ *http.Request) {
+			conn, _, _ := http.NewResponseController(w).Hijack()
+			_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n")
+			conn.Close()
+		}))
+		o.want("101", 502, badGateway)(o.ask(get))
+		if got := o.lines("Proxy"); len(got) != 1 || got[0]["status"] != 502.0 {
+			t.Errorf("장애 로그 %v", got)
 		}
 	})
 }

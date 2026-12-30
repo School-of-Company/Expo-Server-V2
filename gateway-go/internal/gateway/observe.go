@@ -86,7 +86,7 @@ func (o *observation) end() {
 	switch {
 	case reason != nil && reason != http.ErrAbortHandler:
 		status = http.StatusInternalServerError
-		o.log.ErrorContext(o.request.Context(), "Request handler panicked", "module", "Server", "error", fmt.Sprint(reason), "stack_trace", string(debug.Stack()))
+		o.log.ErrorContext(o.request.Context(), fmt.Sprintf("Request handler panicked: %v", reason), "module", "Server", "stack_trace", string(debug.Stack()))
 		reason = http.ErrAbortHandler // 이미 남겼다. net/http 가 다시 남기지 않고 연결만 끊는다
 	case reason != nil, o.view.ClientLeft, o.response.failed:
 		status = statusClientLeft
@@ -137,7 +137,11 @@ func (o *observer) isDocsSource(path string) bool {
 func isDocs(path string) bool { return request.HasPrefix(path, "/docs") }
 
 // loggedPath 는 로그와 span 에 쓸 경로다. 비ASCII 바이트가 그대로 온 경로(400)는 화면의 글자 순서를 바꾸는 문자를 담을 수 있어 가린다.
+// "/" 로 시작하지 않는 것은 경로가 아니다(`http:user:pw@host/x`). 비밀번호가 있을 수 있어 통째로 가린다.
 func loggedPath(view *request.View) string {
+	if !strings.HasPrefix(view.Path, "/") && view.Path != "*" {
+		return "?"
+	}
 	return strings.Map(func(c rune) rune {
 		if c >= utf8.RuneSelf {
 			return '?'
@@ -210,7 +214,7 @@ func (x *exchange) logFailure(log *slog.Logger, r *http.Request, status int, err
 	view := request.From(r)
 	local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	log.ErrorContext(r.Context(), message,
-		"status", cmp.Or(x.status, status), // 이미 보낸 상태는 바꿀 수 없다
+		"status", cmp.Or(status, x.status), // status 가 0 이면 서비스의 상태를 이미 보냈다
 		"method", r.Method,
 		"url", loggedPath(view),
 		"app", view.App,

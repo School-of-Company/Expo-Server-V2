@@ -538,7 +538,8 @@ func connectFailure(err error) string {
 	return ""
 }
 
-// failure 는 응답을 시작한 뒤 서비스 때문에 끊긴 이유다. 클라이언트가 떠났거나 응답을 받아 가지 않은 것이면 nil 이다.
+// failure 는 응답을 시작한 뒤 서비스 때문에 끊긴 이유다. 클라이언트가 떠났거나, 응답을 받아 가지 않았거나,
+// 본문을 잘못 보낸 것이면 nil 이다.
 func (x *exchange) failure(r *http.Request) error {
 	switch cause := context.Cause(x.ctx); cause {
 	case errUpstreamTimeout:
@@ -546,7 +547,7 @@ func (x *exchange) failure(r *http.Request) error {
 	case errClientStalled:
 		return nil
 	}
-	if r.Context().Err() != nil {
+	if r.Context().Err() != nil || x.clientFault(r) != 0 {
 		return nil
 	}
 	return cmp.Or(x.bodyErr, context.Cause(x.ctx))
