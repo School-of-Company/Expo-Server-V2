@@ -26,7 +26,7 @@ CONFIG_SERVER_URL=http://localhost:4000 PROFILE=local INSTANCE_HOSTNAME=localhos
 | `HTTP_ACCESS_LOG_ENABLED` | `false`면 접근 로그를 끕니다. 기본은 켜짐 |
 | `METRICS_ENABLED` | `true`(기본) 또는 `false`. 다른 값이면 시작하지 않습니다 |
 | `METRICS_HOST`, `METRICS_PORT` | 메트릭을 여는 주소. 기본은 `127.0.0.1:9464` |
-| `OTLP_TRACING_ENDPOINT` | span을 보낼 OTLP/HTTP 주소(`http://<alloy>:4318/v1/traces`). 없으면 보내지 않습니다 |
+| `OTLP_TRACING_ENDPOINT` | span을 보낼 OTLP/HTTP 주소(`http://<alloy>:4318/v1/traces`). 없으면 보내지 않습니다. 계정이나 쿼리가 있으면 시작하지 않습니다 |
 | `TRACING_SAMPLING_PROBABILITY` | 내보낼 추적의 비율. 0에서 1 사이, 기본 `1.0` |
 
 `OTEL_*` 변수는 쓰지 않습니다. SDK가 스스로 읽어 목적지나 표본을 바꾸지 못하게 시작할 때 지웁니다.
@@ -50,7 +50,7 @@ CONFIG_SERVER_URL=http://localhost:4000 PROFILE=local INSTANCE_HOSTNAME=localhos
 
 ## 로그, 메트릭, 추적
 
-로그는 stdout에 한 줄에 JSON 객체 하나로 씁니다. 키는 `@timestamp`, `level`, `service`, `module`, `message`이고, panic에는 `stack_trace`가 붙습니다. 요청을 처리하는 동안 쓴 줄에는 `traceId`가 있습니다.
+로그는 stdout에 한 줄에 JSON 객체 하나로 씁니다. 키는 `@timestamp`, `level`, `service`, `module`, `message`이고, panic에는 `stack_trace`가 붙습니다. 요청을 처리하는 동안 쓴 줄에는 `traceId`가 있습니다. 실패한 이유는 `message`에 씁니다. `net/http`의 로그와 오류에서 따옴표로 싼 부분은 서비스가 보낸 내용일 수 있어 `internal/redact`가 지웁니다.
 
 | `module` | 내용 |
 |---|---|
@@ -59,7 +59,7 @@ CONFIG_SERVER_URL=http://localhost:4000 PROFILE=local INSTANCE_HOSTNAME=localhos
 | `Balancer`, `Poller` | 인스턴스 격리와 제외, Eureka 조회 실패 |
 | `Bootstrap`, `Server`, `Eureka`, `OpenTelemetry` | 시작과 종료, panic, 등록, span 내보내기 실패 |
 
-인스턴스가 없거나(503) Eureka 조회가 실패한(502) 요청은 `Proxy` 줄을 남기지 않습니다. 이유는 `Poller` 줄과 메트릭에서 봅니다.
+인스턴스가 없거나(503) Eureka 조회가 실패한(502) 요청은 `Proxy` 줄을 남기지 않습니다. Eureka 조회 실패는 `Poller` 줄에 이유가 있습니다. 인스턴스가 없는 것은 로그가 없고 `gateway_upstream_healthy_instances`가 0입니다.
 
 메트릭은 별도 포트의 `GET /metrics`로만 읽습니다. 이름과 라벨은 `gateway`의 `gateway_*`와 같고, `nodejs_*` 대신 `go_*`가 있습니다. 포트를 열지 못하면 로그만 남기고 계속 시작합니다. 종료 중에도 프로세스가 끝날 때까지 읽을 수 있습니다.
 
@@ -72,7 +72,7 @@ CONFIG_SERVER_URL=http://localhost:4000 PROFILE=local INSTANCE_HOSTNAME=localhos
 - `GET /ready`와 `HEAD /ready`는 토큰 없이 답합니다. 평소에는 200 `{"status":"ok"}`, 종료 중에는 503입니다. Eureka 상태는 보지 않습니다. `/health`는 이전과 같습니다.
 - 503은 **이미 열려 있던 연결**에서만 볼 수 있습니다. 종료를 시작하면 새 연결을 거부하기 때문입니다. 새로 연결하는 검사는 연결 거부를 받으며, 이것도 준비되지 않았다는 뜻입니다.
 - SIGTERM, SIGINT, SIGHUP을 받으면 새 연결을 거부하고 Eureka 등록을 지웁니다. 진행 중인 요청은 끝까지 처리합니다. 열린 연결로 온 새 요청은 `Connection: close`를 붙여 처리합니다. 요청이 없는 연결은 100ms 뒤에 닫습니다. 헤더를 아직 다 보내지 않은 요청도 서비스로 가기 전이므로 함께 닫습니다.
-- 8초가 지나면 남은 연결을 닫습니다. Eureka 해제는 모든 서버에 동시에 보내고 7초 안에 끝냅니다. 컨테이너의 종료 대기 시간은 10초 이상이어야 합니다.
+- 8초가 지나면 남은 연결을 닫고, 기록을 남기도록 최대 0.5초를 더 기다립니다. Eureka 해제는 모든 서버에 동시에 보내고 7초 안에 끝냅니다. 컨테이너의 종료 대기 시간은 10초 이상이어야 합니다.
 - 다시 온 신호는 무시합니다. 종료 코드는 SIGTERM이면 143, SIGINT면 130, SIGHUP이면 129입니다. 컨테이너의 PID 1이면 0입니다.
 
 ## 테스트
@@ -95,6 +95,7 @@ go test -race ./...
 | `internal/eureka` | Eureka 조회(`client.go`), 등록과 갱신과 해제(`registration.go`) |
 | `internal/config` | 환경 변수와 config 서버 응답 검증 |
 | `internal/logging`, `internal/metrics`, `internal/tracing` | 로그 형식, 메트릭과 그 포트, 추적과 span 내보내기 |
+| `internal/redact` | 오류와 `net/http`의 로그에서 상대가 보낸 내용 지우기 |
 | `internal/respond` | 게이트웨이가 직접 만드는 JSON 응답 |
 | `internal/netrange`, `internal/js` | IP 대역 비교, JavaScript와 같은 공백 규칙 |
 

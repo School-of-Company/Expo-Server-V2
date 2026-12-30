@@ -30,7 +30,8 @@ type drain struct {
 	empty   chan struct{}            // 종료 중에 연결이 모두 닫히면 닫힌다
 }
 
-// Serve 는 stop 이 닫힐 때까지 요청을 받고, 닫히면 새 연결을 거부한 뒤 진행 중인 요청을 끝내고 돌아온다. 최대 ShutdownDeadline 이 걸린다.
+// Serve 는 stop 이 닫힐 때까지 요청을 받고, 닫히면 새 연결을 거부한 뒤 진행 중인 요청을 끝내고 돌아온다. 최대 ShutdownDeadline 에
+// drainRecord 를 더한 시간(8.5초)이 걸린다.
 // stop 전에 서버가 멈추면 그 오류를 돌려준다.
 func Serve(server *http.Server, listener net.Listener, stop <-chan struct{}, log *slog.Logger) error {
 	d := &drain{waiting: map[net.Conn]*time.Timer{}, empty: make(chan struct{})}
