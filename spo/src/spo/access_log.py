@@ -2,6 +2,9 @@
 
 경로는 매칭된 라우트 템플릿을 쓰고, 없으면(인증 거절·404) 쿼리를 뺀 경로를 200자까지 쓴다.
 쿼리·헤더·쿠키·본문은 남기지 않는다. /actuator/** 는 남기지 않는다.
+
+499는 요청 본문을 읽는 중이거나 스트리밍 응답 중에 클라이언트가 끊겼을 때만 남는다. uvicorn은 끊긴 연결에
+써도 예외 없이 무시하므로, 핸들러가 처리하는 동안 떠난 요청은 핸들러가 낸 상태(대개 200)로 남는다.
 """
 
 import logging
@@ -50,7 +53,7 @@ class AccessLogMiddleware:
                 status = message["status"]
             try:
                 await send(message)
-            except OSError:  # uvicorn은 클라이언트가 끊긴 연결에 쓰면 OSError 계열을 던진다
+            except OSError:  # uvicorn은 끊긴 연결에 쓰면 그냥 돌아온다. 예외를 던지는 서버에 대비한 것이다
                 disconnected = True
                 raise
             # 마지막 본문까지 보낸 뒤에 끊긴 것은 정상 완료로 본다
