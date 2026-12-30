@@ -177,3 +177,17 @@ func TestFetchRedirects(t *testing.T) {
 		t.Errorf("21번: %v, 요청 %d건", err, len(seen))
 	}
 }
+
+func TestReadInstanceEnv(t *testing.T) {
+	env := map[string]string{"INSTANCE_HOSTNAME": "gw-1", "INSTANCE_IP_ADDR": "10.0.0.9"}
+	lookup := func(name string) (string, bool) { value, ok := env[name]; return value, ok }
+	if host, ip, err := ReadInstanceEnv(lookup); host != "gw-1" || ip != "10.0.0.9" || err != nil {
+		t.Errorf("%q %q %v", host, ip, err)
+	}
+	for _, name := range []string{"INSTANCE_IP_ADDR", "INSTANCE_HOSTNAME"} {
+		env[name] = ""
+		if _, _, err := ReadInstanceEnv(lookup); err == nil || err.Error() != "Missing required env var: "+name {
+			t.Errorf("%s 가 비어 있으면 시작하지 않는다: %v", name, err)
+		}
+	}
+}

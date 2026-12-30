@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 const base = `"jwt":{"publicKey":"pem"},"eureka":{"serviceUrl":"http://eureka:8761/eureka"},"routing":{"prefixes":{"/forms":"expo-form-server"}}`
@@ -224,6 +225,22 @@ func TestExactOrigin(t *testing.T) {
 	} {
 		if got := isExactOrigin(origin); got != want {
 			t.Errorf("isExactOrigin(%q) = %v, want %v", origin, got, want)
+		}
+	}
+}
+
+func TestParseEurekaLease(t *testing.T) {
+	for fields, want := range map[string]bool{
+		``: true, `,"heartbeatIntervalSeconds":10,"leaseDurationSeconds":20`: true, `,"heartbeatIntervalSeconds":null`: true,
+		`,"heartbeatIntervalSeconds":90`: false, `,"leaseDurationSeconds":30`: false, `,"heartbeatIntervalSeconds":0`: false, `,"leaseDurationSeconds":90.5`: false,
+		`,"heartbeatIntervalSeconds":"30"`: false, `,"heartbeatIntervalSeconds":3000000,"leaseDurationSeconds":3000001`: false,
+	} {
+		cfg, err := Parse([]byte(strings.Replace("{"+base+"}", `/eureka"`, `/eureka"`+fields, 1)))
+		if (err == nil) != want {
+			t.Errorf("%s: err = %v, want ok=%v", fields, err, want)
+		}
+		if fields == "" && (cfg.Eureka.Heartbeat != 30*time.Second || cfg.Eureka.Lease != 90*time.Second) {
+			t.Errorf("기본값 %v, %v", cfg.Eureka.Heartbeat, cfg.Eureka.Lease)
 		}
 	}
 }

@@ -33,6 +33,8 @@ type Config struct {
 type Eureka struct {
 	ServiceURLs    []string
 	RequestTimeout time.Duration
+	// Heartbeat 마다 등록을 갱신한다. Eureka 는 Lease 동안 갱신이 없으면 등록을 지운다.
+	Heartbeat, Lease time.Duration
 }
 
 type Limit struct{ TTLSeconds, Limit int }

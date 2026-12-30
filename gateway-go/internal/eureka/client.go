@@ -1,4 +1,4 @@
-// Package eureka 는 Eureka REST API 를 부른다. 지금은 조회만 한다. 등록, 갱신, 해제는 #137 에서 Client 에 더한다.
+// Package eureka 는 Eureka REST API 를 부른다. 조회는 Client, 자신의 등록과 갱신과 해제는 Registration 이 한다.
 package eureka
 
 import (
@@ -80,32 +80,50 @@ func New(serviceURLs []string, requestTimeout time.Duration) (*Client, error) {
 // definitiveError 는 서버가 확정해서 답한 실패다. 다른 서버로 넘어가지 않는다.
 type definitiveError struct{ error }
 
-// Instances 는 GET /apps/{APP} 을 부른다. 404 는 빈 목록이다. 무응답과 5xx 면 다음 서버를 시도한다.
-func (c *Client) Instances(ctx context.Context, app string) ([]Instance, error) {
+// Instances 는 GET /apps/{APP} 을 부른다. 404 는 빈 목록이다.
+func (c *Client) Instances(ctx context.Context, app string) (instances []Instance, err error) {
+	err = c.failover(ctx, func(s server) error {
+		instances, err = c.lookup(ctx, s, app)
+		return err
+	})
+	return instances, err
+}
+
+// failover 는 마지막으로 답한 서버부터 call 을 부른다. 무응답과 5xx 면 다음 서버를 시도하고, 확정된 실패나 취소면 멈춘다.
+func (c *Client) failover(ctx context.Context, call func(server) error) error {
 	start := int(c.preferred.Load())
 	var err error
 	for i := range c.servers {
 		index := (start + i) % len(c.servers)
-		var instances []Instance
-		if instances, err = c.lookup(ctx, c.servers[index], app); err == nil {
+		if err = call(c.servers[index]); err == nil {
 			c.preferred.Store(int32(index))
-			return instances, nil
+			return nil
 		}
-		if errors.As(err, &definitiveError{}) {
+		if errors.As(err, &definitiveError{}) || ctx.Err() != nil {
 			break
 		}
 	}
-	return nil, err
+	return err
 }
 
-func (c *Client) lookup(ctx context.Context, s server, app string) ([]Instance, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+"/apps/"+url.PathEscape(strings.ToUpper(app)), nil)
+func appPath(app string) string { return "/apps/" + url.PathEscape(strings.ToUpper(app)) }
+
+func (c *Client) request(ctx context.Context, s server, method, path string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, s.base+path, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if s.hasAuth {
 		req.SetBasicAuth(s.username, s.password)
+	}
+	return req, nil
+}
+
+func (c *Client) lookup(ctx context.Context, s server, app string) ([]Instance, error) {
+	req, err := c.request(ctx, s, http.MethodGet, appPath(app), nil)
+	if err != nil {
+		return nil, err
 	}
 	res, err := c.http.Do(req)
 	if err != nil {

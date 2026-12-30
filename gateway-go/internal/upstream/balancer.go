@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -24,6 +26,18 @@ const (
 	lookupWait = 200 * time.Millisecond
 
 	maxLoggedRejections = 1000
+
+	// quarantineTime 동안 연결에 실패한 인스턴스를 고르지 않는다. 죽은 인스턴스가 Eureka 에서 사라지는 데는 몇 분이 걸린다.
+	quarantineTime = 10 * time.Second
+	// probeTime 은 격리가 끝난 인스턴스에 한 요청만 보내고 결과를 기다리는 시간이다. 연결 제한 시간(2초)보다 길어야 한다. 그동안
+	// 다른 요청도 보내면 아직 죽은 인스턴스에서 함께 실패한다.
+	probeTime = 3 * time.Second
+
+	// MaxInFlight 는 인스턴스 하나에 동시에 보내는 요청의 상한이다. 연결 수의 한도와 같아서 연결을 기다리는 요청이 없다.
+	// 넘는 요청은 기다리지 않고 바로 실패한다. 느린 서비스 하나가 요청을 쌓아 게이트웨이 전체를 느리게 하지 않게 한다.
+	MaxInFlight = 512
+	// busyLogInterval 마다 한 번만 상한 도달을 남긴다.
+	busyLogInterval = 10 * time.Second
 )
 
 var (
@@ -31,6 +45,10 @@ var (
 	ErrNoHealthyInstance = errors.New("no healthy instance")
 	// ErrLookup 은 Eureka 조회가 실패했고 쓸 수 있는 마지막 답도 없다는 뜻이다(502).
 	ErrLookup = errors.New("eureka lookup failed")
+	// ErrBusy 는 쓸 수 있는 인스턴스가 모두 MaxInFlight 에 닿았다는 뜻이다(503).
+	ErrBusy = errors.New("every instance is at its in-flight limit")
+	// ErrNoOther 는 방금 실패한 인스턴스 말고는 시도할 곳이 없다는 뜻이다.
+	ErrNoOther = errors.New("no other instance")
 )
 
 // LookupFunc 는 앱의 인스턴스 목록을 원격으로 조회한다. 스스로 제한 시간 안에 끝나야 한다.
@@ -45,6 +63,7 @@ type Balancer struct {
 	// ponytail: 앱 전체에 잠금 하나. 잠근 채 I/O 를 하지 않는다. 경합이 측정되면 앱마다 나눈다.
 	mu       sync.Mutex
 	apps     map[string]*appState // 앱 이름은 라우팅 표에서만 오므로 크기가 정해져 있다
+	inFlight map[string]int       // "ip:port" 마다 Pick 했고 아직 Release 하지 않은 수
 	rejected map[string]bool      // 이미 로그를 남긴 거부 주소
 	warnings []string             // 잠금을 푼 뒤 남길 로그. 막힌 출력이 다른 요청을 멈추지 않게 한다
 }
@@ -57,6 +76,8 @@ type appState struct {
 	staleLogged bool
 	running     *lookup
 	cursor      uint64
+	quarantine  map[string]time.Time // "ip:port" 마다 다음 요청을 보내도 되는 시각. 연결에 성공해야 지운다
+	busyLogged  time.Time
 }
 
 type lookup struct {
@@ -65,40 +86,120 @@ type lookup struct {
 }
 
 func NewBalancer(lookup LookupFunc, policy config.Upstream, log *slog.Logger) *Balancer {
-	return &Balancer{lookup: lookup, policy: policy, log: log, apps: map[string]*appState{}, rejected: map[string]bool{}}
+	return &Balancer{lookup: lookup, policy: policy, log: log, apps: map[string]*appState{}, inFlight: map[string]int{}, rejected: map[string]bool{}}
 }
 
-// Pick 은 app 의 인스턴스 하나를 "ip:port" 로 돌려준다. 캐시하는 것은 Eureka 의 답뿐이고, UP 과 정책 검사는 매번 한다.
-// 기다리는 동안 ctx 가 끝나면 ctx 의 오류를 돌려준다.
+// Pick 은 app 의 인스턴스 하나를 "ip:port" 로 돌려주고 자리를 하나 잡는다. 성공하면 요청이 끝난 뒤 Release 를 한 번 불러야 한다.
+// 캐시하는 것은 Eureka 의 답뿐이고, UP 과 정책, 격리, 상한은 매번 확인한다. 기다리는 동안 ctx 가 끝나면 ctx 의 오류를 돌려준다.
 func (b *Balancer) Pick(ctx context.Context, app string) (string, error) {
+	return b.PickOther(ctx, app, "")
+}
+
+// PickOther 는 Pick 과 같지만 failed 는 고르지 않는다. 연결 실패 뒤의 재시도에 쓴다.
+func (b *Balancer) PickOther(ctx context.Context, app, failed string) (string, error) {
 	b.mu.Lock()
-	target, err := b.pick(ctx, app)
+	target, err := b.pick(ctx, app, failed)
+	b.unlock()
+	return target, err
+}
+
+// Release 는 Pick 이 잡은 자리를 돌려준다.
+func (b *Balancer) Release(target string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.inFlight[target]--; b.inFlight[target] <= 0 {
+		delete(b.inFlight, target)
+	}
+}
+
+// ConnectFailed 는 target 에 연결하지 못했다고 알린다. quarantineTime 동안 app 의 후보에서 뺀다.
+func (b *Balancer) ConnectFailed(app, target, reason string) {
+	b.mu.Lock()
+	state := b.state(app)
+	if time.Until(state.quarantine[target]) <= probeTime { // 새로 격리하거나 확인이 실패했을 때만 남긴다
+		b.warnings = append(b.warnings, fmt.Sprintf("Excluding %s instance %s for %v: connection %s", app, target, quarantineTime, reason))
+	}
+	state.quarantine[target] = time.Now().Add(quarantineTime)
+	b.unlock()
+}
+
+// Connected 는 target 에 연결했다고 알린다. 격리돼 있었으면 푼다.
+func (b *Balancer) Connected(app, target string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.state(app).quarantine, target)
+}
+
+// unlock 은 잠금을 푼 뒤 쌓인 로그를 남긴다.
+func (b *Balancer) unlock() {
 	warnings := b.warnings
 	b.warnings = nil
 	b.mu.Unlock()
 	for _, warning := range warnings {
 		b.log.Warn(warning)
 	}
-	return target, err
+}
+
+func (b *Balancer) state(app string) *appState {
+	state := b.apps[app]
+	if state == nil {
+		state = &appState{quarantine: map[string]time.Time{}}
+		b.apps[app] = state
+	}
+	return state
 }
 
 // pick 은 b.mu 를 잡고 부른다.
-func (b *Balancer) pick(ctx context.Context, app string) (string, error) {
-	state := b.apps[app]
-	if state == nil {
-		state = &appState{}
-		b.apps[app] = state
-	}
+func (b *Balancer) pick(ctx context.Context, app, failed string) (string, error) {
+	state := b.state(app)
 	if err := b.refresh(ctx, app, state); err != nil {
 		return "", err
 	}
-	usable := b.usable(app, state.instances)
-	if len(usable) == 0 {
+	var targets []string
+	for _, instance := range b.usable(app, state.instances) {
+		targets = append(targets, net.JoinHostPort(instance.IPAddr, strconv.Itoa(instance.Port)))
+	}
+	if len(targets) == 0 {
 		return "", fmt.Errorf("%w for %s", ErrNoHealthyInstance, app)
 	}
-	instance := usable[state.cursor%uint64(len(usable))]
+	maps.DeleteFunc(state.quarantine, func(target string, until time.Time) bool {
+		return !time.Now().Before(until) && !slices.Contains(targets, target) // Eureka 에서 사라졌다
+	})
+	targets = slices.DeleteFunc(state.reachable(targets), func(target string) bool { return target == failed })
+	if len(targets) == 0 {
+		return "", ErrNoOther
+	}
+	start := state.cursor
 	state.cursor++
-	return net.JoinHostPort(instance.IPAddr, strconv.Itoa(instance.Port)), nil
+	for i := range uint64(len(targets)) {
+		target := targets[(start+i)%uint64(len(targets))]
+		if b.inFlight[target] < MaxInFlight {
+			b.inFlight[target]++
+			if until, ok := state.quarantine[target]; ok && !time.Now().Before(until) {
+				state.quarantine[target] = time.Now().Add(probeTime) // 이 요청이 살아났는지 확인한다
+			}
+			return target, nil
+		}
+	}
+	if time.Since(state.busyLogged) >= busyLogInterval {
+		state.busyLogged = time.Now()
+		b.warnings = append(b.warnings, fmt.Sprintf("Rejecting requests for %s: every instance has %d requests in flight", app, MaxInFlight))
+	}
+	return "", fmt.Errorf("%w for %s", ErrBusy, app)
+}
+
+// reachable 은 격리된 인스턴스를 뺀다. 모두 격리됐으면 모두 돌려준다. 잠깐의 장애가 격리 시간 내내 실패로 이어지지 않게 한다.
+func (s *appState) reachable(targets []string) []string {
+	var reachable []string
+	for _, target := range targets {
+		if !time.Now().Before(s.quarantine[target]) {
+			reachable = append(reachable, target)
+		}
+	}
+	if len(reachable) == 0 {
+		return targets
+	}
+	return reachable
 }
 
 // refresh 는 state.instances 를 써도 되는 상태로 만든다. b.mu 를 잡고 부르며, 기다리는 동안만 놓는다.
