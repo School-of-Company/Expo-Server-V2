@@ -10,10 +10,16 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	"gateway-go/internal/request"
 )
 
 const (
@@ -41,13 +47,18 @@ type exchange struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	client *http.ResponseController
+	*observer
 
-	// 아래 둘은 핸들러 고루틴만 쓴다.
+	// 아래는 핸들러 고루틴만 쓴다.
 	err     error // 응답 헤더를 받기 전의 실패
 	bodyErr error // 응답 본문을 읽다 난 실패
 	body    *clientBody
 	// connected 는 서비스와의 연결을 얻으면 불린다.
 	connected func()
+	startedAt time.Time
+	status    int // 0 이면 답을 받지 못했다
+	conn      net.Conn
+	span      trace.Span
 
 	mu         sync.Mutex
 	release    func()      // 잡은 자리를 돌려준다. 없으면 nil
@@ -58,18 +69,20 @@ type exchange struct {
 	responding bool // 클라이언트에 응답을 시작했다
 	reading    bool // 서비스의 응답 본문을 기다린다. 응답을 시작한 뒤 거짓이면 클라이언트에 쓰는 중이다
 	done       bool
+	dialing    addresses // 아직 열리지 않은 연결의 주소
 }
 
 func exchangeOf(r *http.Request) *exchange { return r.Context().Value(exchangeKey{}).(*exchange) }
 
-func newExchange(w http.ResponseWriter, r *http.Request) *exchange {
-	x := &exchange{client: http.NewResponseController(w)}
+func newExchange(w http.ResponseWriter, r *http.Request, observer *observer) *exchange {
+	x := &exchange{client: http.NewResponseController(w), observer: observer}
 	ctx, cancel := context.WithCancelCause(r.Context())
 	x.cancel = cancel
 	x.ctx = httptrace.WithClientTrace(context.WithValue(ctx, exchangeKey{}, x), &httptrace.ClientTrace{
 		GotConn: func(info httptrace.GotConnInfo) {
 			if conn, ok := info.Conn.(*upstreamConn); ok {
 				conn.owner.Store(x)
+				x.conn = conn
 				x.body.start(x)
 				x.connected()
 			}
@@ -92,9 +105,50 @@ func (x *exchange) send(proxy http.Handler, w http.ResponseWriter, r *http.Reque
 	if x.body == nil {
 		x.watchIdle()
 	}
-	x.err = nil
-	proxy.ServeHTTP(w, r.WithContext(x.ctx))
+	x.err, x.conn = nil, nil
+	ctx, span := x.Tracer.Client(x.ctx, spanMethod(r.Method))
+	x.span = span
+	defer x.endSpan(r)
+	proxy.ServeHTTP(w, r.WithContext(ctx))
 	return x.err
+}
+
+func (x *exchange) endSpan(r *http.Request) {
+	if x.span.IsRecording() {
+		view, upstream := request.From(r), x.upstreamAddresses()
+		host, port := splitAddress(view.Target)
+		x.span.SetAttributes(append(methodAttributes(r.Method),
+			attribute.String("url.full", "http://"+view.Target+view.Path),
+			attribute.String("server.address", host),
+			attribute.Int("server.port", port),
+		)...)
+		if upstream.RemoteAddress != "" {
+			x.span.SetAttributes(attribute.String("network.peer.address", upstream.RemoteAddress), attribute.Int("network.peer.port", upstream.RemotePort))
+		}
+		if x.status != 0 {
+			x.span.SetAttributes(attribute.Int("http.response.status_code", x.status))
+		}
+		err := x.err
+		if err == nil {
+			err = x.failure(r) // 떠난 클라이언트는 오류가 아니다
+		}
+		if err != nil {
+			failSpan(x.span, errorCode(err), errorCode(err))
+		} else if x.status >= 400 {
+			failSpan(x.span, strconv.Itoa(x.status), "")
+		}
+	}
+	x.span.End()
+}
+
+// upstreamAddresses 는 답이 없는 연결 시도면 로컬 주소만 돌려준다.
+func (x *exchange) upstreamAddresses() addresses {
+	if x.conn != nil {
+		return addressesOf(x.conn.LocalAddr(), x.conn.RemoteAddr().String())
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.dialing
 }
 
 // hold 는 자리를 맡는다. release 는 서비스와의 일이 끝나는 때 한 번만 불린다.
@@ -102,6 +156,7 @@ func (x *exchange) hold(connected, release func()) {
 	x.connected = connected
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	x.dialing = addresses{}
 	x.release = release
 }
 
@@ -155,9 +210,11 @@ func (x *exchange) startResponse(res *http.Response) error {
 	x.responding = x.ctx.Err() == nil
 	responding := x.responding
 	x.mu.Unlock()
+	x.Metrics.Upstream(request.From(res.Request).App, time.Since(x.startedAt))
 	if !responding {
 		return context.Cause(x.ctx) // 아직 504 로 답할 수 있다
 	}
+	x.status = res.StatusCode
 	if x.body.unfinished() {
 		res.Header.Set("Connection", "close") // 남은 본문을 다 받지 않을 것이므로 연결을 다시 쓸 수 없다
 	}
@@ -232,6 +289,14 @@ func badBodyStatus(err error) int {
 		return http.StatusRequestTimeout
 	}
 	return http.StatusBadRequest
+}
+
+// clientLeft 는 요청 본문이 클라이언트가 연결을 닫아서 끝났는지 알린다. 거짓이면 본문의 형식이 틀렸다.
+func clientLeft(err error) bool {
+	if _, ok := errors.AsType[*net.OpError](err); ok {
+		return !errors.Is(err, os.ErrDeadlineExceeded)
+	}
+	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe)
 }
 
 // clientBody 는 따로 읽는 클라이언트 본문이다. net/http 의 본문은 읽는 동안 닫을 수 없어서, Transport 에 그대로 주면 업로드가 멈춘
@@ -416,6 +481,44 @@ func trackDial(dial dialFunc) dialFunc {
 	}
 }
 
+// synWait 은 로컬 주소를 읽는 때다. 제한 시간이 지나면 소켓이 닫혀 읽을 수 없다.
+const synWait = upstreamConnectTimeout - 100*time.Millisecond
+
+// dialUpstream 은 답이 없으면 로컬 주소를 남겨 패킷 기록에서 SYN 을 찾을 수 있게 한다.
+func dialUpstream(ctx context.Context, network, addr string) (net.Conn, error) {
+	x, _ := ctx.Value(exchangeKey{}).(*exchange)
+	var timer *time.Timer
+	dialer := net.Dialer{Timeout: upstreamConnectTimeout, Control: func(_, _ string, socket syscall.RawConn) error {
+		if x != nil {
+			timer = time.AfterFunc(synWait, func() {
+				if local := localAddress(socket); local != nil {
+					x.mu.Lock()
+					defer x.mu.Unlock()
+					x.dialing = addressesOf(local, addr)
+				}
+			})
+		}
+		return nil
+	}}
+	conn, err := dialer.DialContext(ctx, network, addr)
+	if timer != nil {
+		timer.Stop()
+	}
+	return conn, err
+}
+
+func localAddress(socket syscall.RawConn) (local net.Addr) {
+	_ = socket.Control(func(fd uintptr) {
+		switch addr, _ := syscall.Getsockname(int(fd)); addr := addr.(type) {
+		case *syscall.SockaddrInet4:
+			local = &net.TCPAddr{IP: addr.Addr[:], Port: addr.Port}
+		case *syscall.SockaddrInet6:
+			local = &net.TCPAddr{IP: addr.Addr[:], Port: addr.Port}
+		}
+	})
+	return local
+}
+
 // connectFailure 는 서비스에 연결하지 못한 이유다. 연결한 뒤의 실패나 게이트웨이 자신의 문제(파일 수 한도 등)면 빈 문자열이다.
 // 연결하지 못했으면 요청이 한 바이트도 가지 않았으므로 다른 인스턴스로 다시 보내도 안전하다.
 func connectFailure(err error) string {
@@ -433,7 +536,7 @@ func connectFailure(err error) string {
 	return ""
 }
 
-// failure 는 응답을 시작한 뒤 서비스 때문에 끊긴 이유다. 클라이언트가 떠났거나 응답을 받아 가지 않은 것이면 nil 이다.
+// failure 는 응답을 시작한 뒤의 서비스 장애다. 클라이언트 탓이면 nil 이다.
 func (x *exchange) failure(r *http.Request) error {
 	switch cause := context.Cause(x.ctx); cause {
 	case errUpstreamTimeout:
@@ -441,7 +544,7 @@ func (x *exchange) failure(r *http.Request) error {
 	case errClientStalled:
 		return nil
 	}
-	if r.Context().Err() != nil {
+	if r.Context().Err() != nil || x.clientFault(r) != 0 {
 		return nil
 	}
 	return cmp.Or(x.bodyErr, context.Cause(x.ctx))

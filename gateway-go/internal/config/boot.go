@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"gateway-go/internal/redact"
 )
 
 // Env 는 Config 서버를 부르는 데 필요한 환경 변수다.
@@ -78,7 +80,7 @@ func Fetch(ctx context.Context, env Env) (*Config, error) {
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: checkRedirect}
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("Could not reach Config Server: %w", err)
+		return nil, fmt.Errorf("Could not reach Config Server: %w", redact.Error(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
@@ -86,7 +88,7 @@ func Fetch(ctx context.Context, env Env) (*Config, error) {
 	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		return nil, fmt.Errorf("Could not read Config Server response: %w", err)
+		return nil, fmt.Errorf("Could not read Config Server response: %w", redact.Error(err))
 	}
 	return Parse(body)
 }

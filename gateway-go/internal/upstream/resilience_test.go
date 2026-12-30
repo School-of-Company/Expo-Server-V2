@@ -17,8 +17,8 @@ func TestQuarantineSkipsFailedInstance(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f, lb, log := setup(t, a, b)
 		wantHost(t, lb, hostA)
-		lb.ConnectFailed("app", hostA, "refused")
-		lb.ConnectFailed("app", hostA, "refused")
+		lb.ConnectFailed(t.Context(), "app", hostA, "refused")
+		lb.ConnectFailed(t.Context(), "app", hostA, "refused")
 		for range 3 {
 			wantHost(t, lb, hostB)
 		}
@@ -48,14 +48,14 @@ func TestOneRequestProbesAfterQuarantine(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		_, lb, log := setup(t, a, b)
 		probes := func() int { return fill(t, lb, "app", 20)[hostA] }
-		lb.ConnectFailed("app", hostA, "timeout")
+		lb.ConnectFailed(t.Context(), "app", hostA, "timeout")
 		for range 2 {
 			time.Sleep(quarantineTime)
 			if got := probes(); got != 1 {
 				t.Errorf("격리가 끝난 뒤 %d개를 보냈다, want 1개", got)
 			}
 			time.Sleep(2 * time.Second) // 연결 제한 시간
-			lb.ConnectFailed("app", hostA, "timeout")
+			lb.ConnectFailed(t.Context(), "app", hostA, "timeout")
 			if got := probes(); got != 0 {
 				t.Errorf("다시 격리한 뒤 %d개를 보냈다", got)
 			}
@@ -80,8 +80,8 @@ func TestOneRequestProbesAfterQuarantine(t *testing.T) {
 
 func TestQuarantineFailsOpen(t *testing.T) {
 	_, lb, _ := setup(t, a, b)
-	lb.ConnectFailed("app", hostA, "timeout")
-	lb.ConnectFailed("app", hostB, "timeout")
+	lb.ConnectFailed(t.Context(), "app", hostA, "timeout")
+	lb.ConnectFailed(t.Context(), "app", hostB, "timeout")
 	for _, want := range []string{hostA, hostB, hostA} {
 		wantHost(t, lb, want)
 	}
@@ -89,14 +89,14 @@ func TestQuarantineFailsOpen(t *testing.T) {
 
 func TestPickOther(t *testing.T) {
 	_, lb, _ := setup(t, a, b)
-	lb.ConnectFailed("app", hostA, "refused")
+	lb.ConnectFailed(t.Context(), "app", hostA, "refused")
 	for range 2 {
 		if got, err := lb.PickOther(t.Context(), "app", hostA); got != hostB || err != nil {
 			t.Errorf("PickOther = %q, %v", got, err)
 		}
 	}
 	// 남은 인스턴스까지 격리돼 모두 다시 쓰더라도 방금 실패한 곳은 고르지 않는다.
-	lb.ConnectFailed("app", hostB, "refused")
+	lb.ConnectFailed(t.Context(), "app", hostB, "refused")
 	if got, err := lb.PickOther(t.Context(), "app", hostA); got != hostB || err != nil {
 		t.Errorf("모두 격리: %q, %v", got, err)
 	}
@@ -138,7 +138,7 @@ func TestInFlightLimit(t *testing.T) {
 
 		// 격리된 인스턴스는 자리가 있어도 쓰지 않는다.
 		lb.Release(hostA)
-		lb.ConnectFailed("app", hostA, "refused")
+		lb.ConnectFailed(t.Context(), "app", hostA, "refused")
 		wantErr(t, lb, ErrBusy)
 
 		// 다른 앱은 영향을 받지 않는다.

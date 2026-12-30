@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -82,9 +83,20 @@ func TestInstancesRequest(t *testing.T) {
 }
 
 func TestInstancesFailover(t *testing.T) {
+	var mu sync.Mutex
 	hits := map[string]int{}
+	count := func(name string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return hits[name]
+	}
 	serve := func(name string, handler http.HandlerFunc) string {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits[name]++; handler(w, r) }))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			hits[name]++
+			mu.Unlock()
+			handler(w, r)
+		}))
 		t.Cleanup(server.Close)
 		return server.URL
 	}
@@ -104,20 +116,20 @@ func TestInstancesFailover(t *testing.T) {
 				t.Errorf("%s: %+v, %v", name, got, err)
 			}
 		}
-		if hits[name] != 1 {
-			t.Errorf("%s: 실패한 서버를 %d번 호출했다", name, hits[name])
+		if got := count(name); got != 1 {
+			t.Errorf("%s: 실패한 서버를 %d번 호출했다", name, got)
 		}
 	}
 
 	// 4xx, 리다이렉트, 형식 오류는 확정된 답이라 넘어가지 않는다.
-	hits["good"] = 0
+	before := count("good")
 	for name, handler := range map[string]http.HandlerFunc{
 		"403":  status(403),
 		"302":  func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, good, http.StatusFound) },
 		"text": func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("x")) },
 	} {
-		if _, err := newClient(t, serve(name, handler), good).Instances(t.Context(), "a"); err == nil || hits["good"] != 0 {
-			t.Errorf("%s: err = %v, 다음 서버 호출 %d번", name, err, hits["good"])
+		if _, err := newClient(t, serve(name, handler), good).Instances(t.Context(), "a"); err == nil || count("good") != before {
+			t.Errorf("%s: err = %v, 다음 서버 호출 %d번", name, err, count("good")-before)
 		}
 	}
 	if _, err := newClient(t, serve("503", status(503))).Instances(t.Context(), "a"); err == nil {

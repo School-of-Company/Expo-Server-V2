@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"gateway-go/internal/js"
+	"gateway-go/internal/redact"
 )
 
 // InvalidPort 는 켜져 있지만 정수가 아닌 포트다. 업스트림 정책이 걸러 낸다.
@@ -127,7 +128,7 @@ func (c *Client) lookup(ctx context.Context, s server, app string) ([]Instance, 
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Could not reach Eureka at %s: %w", s.base, redact.Error(err))
 	}
 	defer res.Body.Close()
 	switch {
@@ -144,7 +145,7 @@ func (c *Client) lookup(ctx context.Context, s server, app string) ([]Instance, 
 		err = json.Unmarshal(raw, &body)
 	}
 	if err != nil {
-		return nil, definitiveError{fmt.Errorf("Eureka discovery response was not readable JSON: %w", err)}
+		return nil, definitiveError{fmt.Errorf("Eureka discovery response was not readable JSON: %w", redact.Error(err))}
 	}
 	instances, err := parseApplication(body)
 	if err != nil {

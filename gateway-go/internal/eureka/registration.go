@@ -7,10 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"gateway-go/internal/redact"
 )
 
 // AppName 은 게이트웨이 자신의 Eureka 앱 이름이다. 설정으로 바꾸지 않는다.
@@ -23,6 +27,17 @@ const deregisterTimeout = 7 * time.Second
 type Self struct {
 	HostName, IPAddr string
 	Port             int
+	Metadata         map[string]string
+}
+
+// PrometheusMetadata 는 Prometheus 가 이 게이트웨이를 찾는 데 쓰는 값이다. ipAddr 로 닿을 수 없으면 nil 이다.
+func PrometheusMetadata(host string, port int, ipAddr string) map[string]string {
+	ip, err := netip.ParseAddr(ipAddr)
+	reachable := host == ipAddr || (err == nil && ((host == "0.0.0.0" && ip.Is4()) || host == "::"))
+	if port == 0 || !reachable {
+		return nil
+	}
+	return map[string]string{"prometheus.scrape": "true", "prometheus.port": strconv.Itoa(port), "prometheus.path": "/metrics"}
 }
 
 // Registration 은 이 게이트웨이의 등록 하나를 등록, 갱신, 해제한다. 동작은 @school-of-company/nestjs-eureka 와 같다.
@@ -77,18 +92,22 @@ func (r *Registration) heartbeat(ctx context.Context) {
 		if err == nil && !known {
 			r.log.Warn("Eureka heartbeat returned 404 (instance not found); re-registering")
 			if err = r.register(ctx); err != nil && ctx.Err() == nil {
-				r.log.Error("Eureka re-registration after 404 failed", "error", err.Error())
+				r.log.Error("Eureka re-registration after 404 failed: " + err.Error())
 			}
 			continue
 		}
 		if err != nil && ctx.Err() == nil {
-			r.log.Warn("Eureka heartbeat failed", "error", err.Error())
+			r.log.Warn("Eureka heartbeat failed: " + err.Error())
 		}
 	}
 }
 
 func (r *Registration) register(ctx context.Context) error {
 	enabled := func(port int) map[string]any { return map[string]any{"$": port, "@enabled": port != 0} }
+	metadata := r.self.Metadata
+	if metadata == nil {
+		metadata = map[string]string{}
+	}
 	body, err := json.Marshal(map[string]any{"instance": map[string]any{
 		"instanceId":         r.id(),
 		"hostName":           r.self.HostName,
@@ -101,7 +120,7 @@ func (r *Registration) register(ctx context.Context) error {
 		"secureVipAddress":   AppName,
 		"dataCenterInfo":     map[string]string{"@class": "com.netflix.appinfo.InstanceInfo$DefaultDataCenterInfo", "name": "MyOwn"},
 		"leaseInfo":          map[string]int{"renewalIntervalInSecs": int(r.interval.Seconds()), "durationInSecs": int(r.lease.Seconds())},
-		"metadata":           map[string]string{}, // Prometheus 정보는 #138 에서 더한다
+		"metadata":           metadata,
 		"lastDirtyTimestamp": time.Now().UnixMilli(),
 	}})
 	if err != nil {
@@ -144,7 +163,7 @@ func (r *Registration) deregister(when string) {
 				err = statusError("deregister", status)
 			}
 			if err != nil {
-				r.log.Warn("Eureka deregister failed "+when, "error", err.Error())
+				r.log.Warn("Eureka deregister failed " + when + ": " + err.Error())
 			}
 		})
 	}
@@ -170,7 +189,7 @@ func (c *Client) call(ctx context.Context, s server, method, path string, body [
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("Could not reach Eureka at %s: %w", s.base, redact.Error(err))
 	}
 	res.Body.Close()
 	return res.StatusCode, nil

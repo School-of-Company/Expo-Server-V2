@@ -1,11 +1,14 @@
 package eureka
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"reflect"
 	"slices"
@@ -320,4 +323,82 @@ func TestStopTimeIsBounded(t *testing.T) {
 			})
 		})
 	}
+}
+
+// ---- eureka-options.factory.spec.ts ----
+
+func TestPrometheusMetadata(t *testing.T) {
+	want := map[string]string{"prometheus.scrape": "true", "prometheus.port": "9464", "prometheus.path": "/metrics"}
+	for _, tt := range []struct {
+		host   string
+		port   int
+		ipAddr string
+		want   map[string]string
+	}{
+		{"10.0.0.9", 9464, "10.0.0.9", want},
+		{"0.0.0.0", 9464, "10.0.0.9", want},
+		{"::", 9464, "10.0.0.9", want},
+		{"::", 9464, "fd00::1", want},
+		{"0.0.0.0", 9464, "fd00::1", nil},
+		{"0.0.0.0", 9464, "gateway.internal", nil},
+		{"127.0.0.1", 9464, "10.0.0.9", nil},
+		{"10.0.0.9", 0, "10.0.0.9", nil},
+	} {
+		if got := PrometheusMetadata(tt.host, tt.port, tt.ipAddr); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s:%d %s: %v", tt.host, tt.port, tt.ipAddr, got)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		server, r, _ := setup(t, always(204))
+		r.self.Metadata = want
+		if err := r.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer r.Stop()
+		if !strings.Contains(server.bodies[0], `"metadata":{"prometheus.path":"/metrics","prometheus.port":"9464","prometheus.scrape":"true"}`) {
+			t.Errorf("본문 %s", server.bodies[0])
+		}
+	})
+}
+
+// 운영 화면은 message 만 보여 준다.
+func TestFailureReasonIsInMessage(t *testing.T) {
+	garbage, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer garbage.Close()
+	go func() {
+		for {
+			conn, err := garbage.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = http.ReadRequest(bufio.NewReader(conn))
+			_, _ = io.WriteString(conn, "SECRET answer\r\n\r\n")
+			conn.Close()
+		}
+	}()
+	base := garbage.Addr().String() + "/eureka"
+	c, err := New([]string{"http://user:SECRET@" + base}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fails := func(reason string) {
+		t.Helper()
+		var log strings.Builder
+		r := c.Registration(Self{HostName: "gw-1", IPAddr: "10.0.0.9", Port: 3000}, time.Second, time.Second, slog.New(slog.NewJSONHandler(&log, nil)))
+		r.deregister("during shutdown")
+		var line struct{ Msg string }
+		_ = json.Unmarshal([]byte(log.String()), &line)
+		_, err := c.Instances(t.Context(), "app")
+		for _, got := range []string{strings.TrimPrefix(line.Msg, "Eureka deregister failed during shutdown: "), fmt.Sprint(err)} {
+			if !strings.HasPrefix(got, "Could not reach Eureka at http://"+base+": ") || !strings.Contains(got, reason) || strings.Contains(got, "SECRET") {
+				t.Errorf("%q, want %q", got, reason)
+			}
+		}
+	}
+	fails("malformed HTTP")
+	garbage.Close()
+	fails("connection refused")
 }

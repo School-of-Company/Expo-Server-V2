@@ -25,6 +25,8 @@ type View struct {
 	UserID, Role string
 	// Target 은 요청을 보낼 인스턴스의 "ip:port" 다. 고르기 전에는 빈 문자열이다.
 	Target string
+	// ClientLeft 는 응답을 쓰기 전에 클라이언트가 떠난 것을 알았다는 뜻이다. 답은 버려지므로 그 상태로 기록하지 않는다.
+	ClientLeft bool
 }
 
 type contextKey struct{}
@@ -47,13 +49,9 @@ type DecodeError struct{ Segment string }
 
 func (e *DecodeError) Error() string { return "Failed to decode param '" + e.Segment + "'" }
 
-// Parse 는 요청 줄의 원문에서 View 를 만든다. r.URL 은 원문을 고쳐 쓸 수 있어 쓰지 않는다.
+// Parse 는 요청 줄의 원문에서 View 를 만든다. r.URL 은 원문을 고쳐 쓸 수 있어 쓰지 않는다. 오류여도 기록에 쓸 View 를 돌려준다.
 func Parse(r *http.Request) (*View, error) {
-	target := r.RequestURI
-	if strings.ContainsFunc(target, func(c rune) bool { return c >= utf8.RuneSelf }) {
-		return nil, ErrRawByte
-	}
-	target, _, _ = strings.Cut(target, "#")
+	target, _, _ := strings.Cut(r.RequestURI, "#")
 	if !strings.HasPrefix(target, "/") {
 		// absolute-form("GET http://host/path")은 호스트를 버리고 경로만 쓴다.
 		if _, rest, ok := strings.Cut(target, "://"); ok {
@@ -67,9 +65,12 @@ func Parse(r *http.Request) (*View, error) {
 	if i := strings.IndexByte(target, '?'); i >= 0 {
 		v.Path, v.Query = target[:i], target[i:]
 	}
+	if strings.ContainsFunc(r.RequestURI, func(c rune) bool { return c >= utf8.RuneSelf }) {
+		return v, ErrRawByte
+	}
 	for segment := range strings.SplitSeq(v.Path, "/") {
 		if _, ok := decode(segment); !ok {
-			return nil, &DecodeError{segment}
+			return v, &DecodeError{segment}
 		}
 	}
 	return v, nil

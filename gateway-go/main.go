@@ -4,36 +4,68 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	stdlog "log"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"slices"
 	"syscall"
 	"time"
 
 	"gateway-go/internal/config"
 	"gateway-go/internal/eureka"
 	"gateway-go/internal/gateway"
+	"gateway-go/internal/logging"
+	"gateway-go/internal/metrics"
+	"gateway-go/internal/redact"
+	"gateway-go/internal/tracing"
+	"gateway-go/internal/upstream"
 )
 
 // configTimeout 안에 Config 서버가 답하지 않으면 시작을 포기한다. 재시작은 컨테이너 런타임이 한다.
 const configTimeout = 10 * time.Second
 
+const flushTimeout = 2 * time.Second
+
 func main() {
 	log := setupLogger(os.Stdout)
+	defer func() {
+		if reason := recover(); reason != nil {
+			log.Error(fmt.Sprintf("Gateway panicked: %v", reason), "module", "Bootstrap", "stack_trace", fmt.Sprintf("%T: %v\n%s", reason, reason, debug.Stack()))
+			os.Exit(2)
+		}
+	}()
 	err := run(log)
 	if signalled, ok := errors.AsType[terminated](err); ok {
 		die(signalled.signal)
 	}
 	if err != nil {
-		log.Error("Gateway stopped", "error", err.Error())
+		log.Error("Gateway stopped: "+err.Error(), "module", "Bootstrap")
 		os.Exit(1)
 	}
 }
 
 func run(log *slog.Logger) error {
+	boot := log.With("module", "Bootstrap")
+	tracingEnv, err := config.ReadTracingEnv(os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	env, err := config.ReadEnv(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	metricsBind, err := config.ReadMetricsEnv(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	tracer, err := tracing.Start(tracingEnv, log)
 	if err != nil {
 		return err
 	}
@@ -47,7 +79,8 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	handler, err := gateway.New(cfg, registry.Instances, log)
+	telemetry := gateway.Telemetry{Metrics: metrics.New(), Tracer: tracer, AccessLog: config.ReadAccessLogEnabled(os.LookupEnv)}
+	handler, err := gateway.New(cfg, registry.Instances, log, telemetry)
 	if err != nil {
 		return err
 	}
@@ -59,7 +92,9 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	self := eureka.Self{HostName: hostName, IPAddr: ipAddr, Port: listener.Addr().(*net.TCPAddr).Port}
+	// 메트릭 포트는 요청을 마무리하는 동안에도 읽을 수 있게 닫지 않는다.
+	metadata := startMetrics(telemetry.Metrics, metricsBind, ipAddr, boot)
+	self := eureka.Self{HostName: hostName, IPAddr: ipAddr, Port: listener.Addr().(*net.TCPAddr).Port, Metadata: metadata}
 	registration := registry.Registration(self, cfg.Eureka.Heartbeat, cfg.Eureka.Lease, log.With("module", "Eureka"))
 
 	// 첫 신호만 읽는다. 그 뒤의 신호는 채널에 쌓이기만 하므로 종료를 앞당기지 않는다.
@@ -75,17 +110,30 @@ func run(log *slog.Logger) error {
 		}
 		return err
 	}
+	go upstream.PollInstances(context.Background(), registry.Instances, slices.Compact(slices.Sorted(maps.Values(cfg.Prefixes))), log.With("module", "Poller"), telemetry.Metrics)
+
+	var stoppedAt time.Time
 	deregistered := make(chan struct{})
 	go func() {
 		<-stopping.Done()
+		stoppedAt = time.Now()
 		registration.Stop() // 요청을 마무리하는 동안 함께 진행한다. 느려도 요청을 처리할 시간이 줄지 않는다
 		close(deregistered)
 	}()
-	log.Info("Gateway listening", "address", listener.Addr().String())
-	err = gateway.Serve(gateway.NewServer(handler, log), listener, stopping.Done(), log)
+	boot.Info("Gateway listening", "address", listener.Addr().String())
+	err = gateway.Serve(gateway.NewServer(handler, log), listener, stopping.Done(), log.With("module", "Server"))
 	stop(err) // 신호 없이 서버가 멈췄을 때도 등록을 지운다
 	<-deregistered
+	flush(tracer, stoppedAt.Add(gateway.ShutdownDeadline))
 	return context.Cause(stopping)
+}
+
+func flush(tracer *tracing.Tracer, deadline time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, flushTimeout)
+	defer cancel()
+	_ = tracer.Shutdown(ctx)
 }
 
 // terminated 는 신호를 받아 정상적으로 끝났다는 뜻이다.
@@ -104,20 +152,37 @@ func die(sig syscall.Signal) {
 	os.Exit(0)
 }
 
-// setupLogger 는 한 줄에 JSON 객체 하나를 쓴다. 필드 이름은 다른 서비스와 같다.
+// setupLogger 를 가장 먼저 불러야 시작 실패도 JSON 으로 남는다.
 func setupLogger(out io.Writer) *slog.Logger {
-	log := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{
-		ReplaceAttr: func(groups []string, attr slog.Attr) slog.Attr {
-			switch {
-			case len(groups) > 0:
-			case attr.Key == slog.TimeKey:
-				attr.Key = "@timestamp"
-			case attr.Key == slog.MessageKey:
-				attr.Key = "message"
-			}
-			return attr
-		},
-	})).With("service", "expo-gateway")
-	slog.SetDefault(log) // 표준 log 패키지도 이 형식으로 쓴다. net/http 의 Transport 가 표준 log 를 쓴다
+	home, _ := os.UserHomeDir()
+	env := config.ReadLogEnv(os.LookupEnv, filepath.Join(home, ".expo", "logs"))
+	var mirrorErr error
+	if env.Dir != "" {
+		if mirrored, err := logging.Mirror(out, env.Dir); err != nil {
+			mirrorErr = err
+		} else {
+			out = mirrored
+		}
+	}
+	log := logging.New(out, env.Level)
+	slog.SetDefault(log)
+	stdlog.SetOutput(redact.Logger(log).Writer()) // net/http 의 Transport 가 표준 log 를 쓴다
+	if mirrorErr != nil {
+		log.Warn("Log file is not available; writing to stdout only: "+mirrorErr.Error(), "module", "Bootstrap")
+	}
 	return log
+}
+
+// startMetrics 가 실패해도 게이트웨이는 계속 시작한다.
+func startMetrics(m *metrics.Metrics, bind *config.MetricsBind, ipAddr string, log *slog.Logger) map[string]string {
+	if bind == nil {
+		return nil
+	}
+	_, addr, err := m.Serve(bind.Host, bind.Port)
+	if err != nil {
+		log.Error("Metrics server failed to start; continuing without it: " + err.Error())
+		return nil
+	}
+	log.Info("Metrics listening on " + addr.String())
+	return eureka.PrometheusMetadata(bind.Host, bind.Port, ipAddr)
 }
