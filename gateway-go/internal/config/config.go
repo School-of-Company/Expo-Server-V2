@@ -10,7 +10,7 @@ import (
 )
 
 // Config 는 검증을 마친 설정이다. 시작한 뒤에는 바뀌지 않는다.
-// RateLimit, AllowedOrigins, TrustedProxies, BFFToken(#136)과 Docs(#139)는 검증만 하고 아직 쓰지 않는다.
+// Docs(#139)는 검증만 하고 아직 쓰지 않는다.
 type Config struct {
 	// Port 는 설정의 값 그대로다. 없으면 0 이다. 실제 포트는 ListenPort 가 정한다.
 	Port         float64
