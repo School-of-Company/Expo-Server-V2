@@ -50,7 +50,7 @@ CONFIG_SERVER_URL=http://localhost:4000 PROFILE=local INSTANCE_HOSTNAME=localhos
 
 ## 로그, 메트릭, 추적
 
-로그는 stdout에 한 줄에 JSON 객체 하나로 씁니다. 키는 `@timestamp`, `level`, `service`, `module`, `message`이고, panic에는 `stack_trace`가 붙습니다. 요청을 처리하는 동안 쓴 줄에는 `traceId`가 있습니다. 실패한 이유는 `message`에 씁니다. `net/http`의 로그와 오류에서 따옴표로 싼 부분은 서비스가 보낸 내용일 수 있어 `internal/redact`가 지웁니다.
+로그는 stdout에 한 줄에 JSON 객체 하나로 씁니다. 키는 `@timestamp`, `level`, `service`, `module`, `message`이고, panic에는 `stack_trace`가 붙습니다. 요청을 처리하는 동안 쓴 줄에는 `traceId`가 있습니다. 실패한 이유는 `message`에 씁니다. 요청의 실패를 알리는 `Proxy` 줄만 이유를 `error`에 씁니다(예: `ECONNREFUSED`). `net/http`의 로그와 오류에서 따옴표로 싼 부분은 서비스가 보낸 내용일 수 있어 `internal/redact`가 지웁니다.
 
 | `module` | 내용 |
 |---|---|
