@@ -138,7 +138,8 @@ func (m *Metrics) Serve(host string, port int) (*http.Server, net.Addr, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: m.Handler()}
+	// IdleTimeout 은 수집 간격(15초)보다 길어야 연결을 다시 쓴다.
+	server := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: time.Minute, Handler: m.Handler()}
 	go func() { _ = server.Serve(listener) }()
 	return server, listener.Addr(), nil
 }

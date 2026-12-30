@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -133,12 +134,15 @@ func TestPollInstances(t *testing.T) {
 	})
 }
 
-// 조회가 간격보다 오래 걸려도 겹치지 않는다. 종료하면서 취소한 조회는 실패로 세지 않는다.
+// 조회가 간격보다 오래 걸리면 겹치거나 바로 이어 하지 않고 다음 10초 자리에 한다. 종료하면서 취소한 조회는 실패로 세지 않는다.
 func TestSlowPollDoesNotOverlap(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		running, most := 0, 0
+		var starts []time.Duration
+		began := time.Now()
 		lookup := func(ctx context.Context, _ string) ([]eureka.Instance, error) {
 			running++
+			starts = append(starts, time.Since(began))
 			most = max(most, running)
 			defer func() { running-- }()
 			select {
@@ -155,9 +159,12 @@ func TestSlowPollDoesNotOverlap(t *testing.T) {
 			PollInstances(ctx, lookup, []string{"app"}, slog.New(slog.DiscardHandler), m)
 			close(done)
 		}()
-		time.Sleep(time.Minute)
+		time.Sleep(65 * time.Second)
 		cancel()
 		<-done
+		if want := []time.Duration{0, 30 * time.Second, 60 * time.Second}; !slices.Equal(starts, want) {
+			t.Errorf("조회를 시작한 때 %v, want %v", starts, want)
+		}
 		if most != 1 {
 			t.Errorf("조회 %d개가 겹쳤다", most)
 		}

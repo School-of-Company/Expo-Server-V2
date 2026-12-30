@@ -27,6 +27,10 @@ func PollInstances(ctx context.Context, lookup LookupFunc, apps []string, log *s
 			wg.Go(func() { poll(ctx, lookup, app, log, m) })
 		}
 		wg.Wait() // 느린 조회가 겹치지 않는다
+		select {  // 조회하는 동안 지난 차례는 건너뛴다. 남겨 두면 쉬지 않고 이어서 조회한다
+		case <-ticker.C:
+		default:
+		}
 		select {
 		case <-ctx.Done():
 			return

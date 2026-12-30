@@ -125,6 +125,9 @@ func TestIPv4WildcardDoesNotOpenIPv6(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer server.Close()
+	if server.ReadTimeout == 0 || server.WriteTimeout == 0 || server.IdleTimeout <= 15*time.Second { // 수집 간격 15초보다 길어야 연결을 다시 쓴다
+		t.Errorf("제한 시간 %v %v %v", server.ReadTimeout, server.WriteTimeout, server.IdleTimeout)
+	}
 	if conn, err := net.Dial("tcp6", net.JoinHostPort("::1", strconv.Itoa(addr.(*net.TCPAddr).Port))); err == nil {
 		conn.Close()
 		t.Error("IPv6 로 열렸다")
