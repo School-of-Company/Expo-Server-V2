@@ -76,8 +76,11 @@ class ManagedParticipantRepository(
         expoId: UUID,
         participantIds: List<Long>,
     ) {
-        participantIds.forEach {
-            jdbc.update("DELETE FROM tb_field_qr_revoked WHERE expo_id = ? AND participant_id = ?", expoId, it)
-        }
+        if (participantIds.isEmpty()) return
+        jdbc.update(
+            "DELETE FROM tb_field_qr_revoked WHERE expo_id = ? AND participant_id = ANY(?)",
+            expoId,
+            participantIds.toTypedArray(),
+        )
     }
 }
