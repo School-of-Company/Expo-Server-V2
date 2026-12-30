@@ -87,7 +87,7 @@ def test_paths_outside_spo_are_denied_even_for_admin(client):
 
 def test_unknown_spo_path_for_admin_keeps_error_format(client):
     response = client.get("/spo/unknown", headers=bearer(make_token()))
-    assert response.json() == {"status": 404, "message": "Not Found"}
+    assert response.json() == {"status": 404, "message": "요청을 처리할 수 없습니다."}
 
 
 def test_empty_public_key_fails_startup():

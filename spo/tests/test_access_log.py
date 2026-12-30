@@ -39,7 +39,7 @@ def test_unhandled_error_is_logged_as_500(caplog):
 
     with TestClient(app, raise_server_exceptions=False) as c:
         response = c.get("/spo/boom", headers=bearer(make_token()))
-    assert response.json() == {"status": 500, "message": "Internal Server Error"}
+    assert response.json() == {"status": 500, "message": "서버 오류가 발생했습니다."}
     assert access_lines(caplog)[0][0] == "ERROR"
     assert access_lines(caplog)[0][1].startswith("GET /spo/boom status: 500 (")
 
