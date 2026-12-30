@@ -19,17 +19,19 @@ class GetFieldVisitPartyServiceImpl(
     override fun execute(command: GetOwnerApplicationsCommand): FieldVisitParty {
         val party = gateway.managedParty(command.expoId, command.sessionId)
         val today = LocalDate.now(clock.withZone(ExpoProgramTime.seoul))
+        val todayVisits = visits.findToday(command.expoId, party.participants.map { it.participantId }, today)
+        val legacyIds = party.participants.filter { it.legacyFieldRegistered }.map { it.participantId }
+        val visitedLegacyIds = visits.findByParticipants(command.expoId, legacyIds).map { it.participantId }.toSet()
         return FieldVisitParty(
             today,
             party.participants.map {
-                val visit = visits.find(command.expoId, it.participantId, today)
                 FieldVisitPartyParticipant(
                     it.participantId,
                     it.name,
                     it.representative,
                     visits.preregistered(command.expoId, it.participantId, today),
-                    visit,
-                    it.legacyFieldRegistered && visits.findByParticipants(command.expoId, listOf(it.participantId)).isEmpty(),
+                    todayVisits[it.participantId],
+                    it.legacyFieldRegistered && it.participantId !in visitedLegacyIds,
                 )
             },
         )
