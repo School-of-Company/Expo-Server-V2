@@ -51,7 +51,6 @@ updates:
       - "/application"
       - "/attendance"
       - "/excel"
-      - "/spo"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
@@ -61,6 +60,21 @@ updates:
       - "dependencies"
     groups:
       gradle-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: "uv"
+    directory: "/spo"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "[global] "
+    labels:
+      - "dependencies"
+    groups:
+      uv-security:
         applies-to: security-updates
         patterns:
           - "*"

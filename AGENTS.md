@@ -13,7 +13,7 @@ with its own build, its own rules and its own deployment. There is no root build
 | `attendance` | Kotlin, Spring Boot (Gradle) | Deployed on the server as `attention` |
 | `notification` | NestJS (pnpm) | |
 | `excel` | Kotlin, Spring Boot (Gradle) | Deployed on the server as `report` |
-| `spo` | Kotlin, Spring Boot (Gradle) | |
+| `spo` | Python, FastAPI (uv) | |
 | `monitoring` | Rust (`digest-rs`) | |
 
 ## Work inside one folder

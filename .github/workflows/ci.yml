@@ -34,6 +34,7 @@ jobs:
       kotlin: ${{ steps.select.outputs.kotlin }}
       node: ${{ steps.select.outputs.node }}
       go: ${{ steps.select.outputs.go }}
+      python: ${{ steps.select.outputs.python }}
       form: ${{ steps.select.outputs.form }}
       monitoring: ${{ steps.select.outputs.monitoring }}
       workflows: ${{ steps.select.outputs.workflows }}
@@ -52,7 +53,7 @@ jobs:
           SERVICES: ${{ inputs.services }}
         run: |
           config=.github/ci-services.json
-          all=$(jq -r '[.kotlin[].folder] + .node + .go + ["form", "monitoring"] | join(" ")' "$config")
+          all=$(jq -r '[.kotlin[].folder] + .node + .go + [.python[].folder] + ["form", "monitoring"] | join(" ")' "$config")
 
           # 서비스 폴더를 추가하고 목록에 넣지 않으면 그 폴더는 CI 없이 통과한다. 여기서 막는다.
           unknown=$(comm -23 <(git ls-tree -d --name-only HEAD | grep -v '^\.' | sort) <(tr ' ' '\n' <<< "$all" | sort))
@@ -90,6 +91,7 @@ jobs:
           {
             echo "kotlin=$(jq -c --arg s " $selected " '{include: [.kotlin[] | select(.folder as $f | $s | contains(" " + $f + " "))]}' "$config")"
             echo "node=$(jq -c --arg s " $selected " '[.node[] | select(. as $f | $s | contains(" " + $f + " "))]' "$config")"
+            echo "python=$(jq -c --arg s " $selected " '{include: [.python[] | select(.folder as $f | $s | contains(" " + $f + " "))]}' "$config")"
             echo "go=$(jq -c --arg s " $selected " '[.go[] | select(. as $f | $s | contains(" " + $f + " "))]' "$config")"
             echo "form=$(has form)"
             echo "monitoring=$(has monitoring)"
@@ -139,6 +141,18 @@ jobs:
     uses: ./.github/workflows/_go-ci.yml
     with:
       folder: ${{ matrix.folder }}
+
+  python:
+    name: ${{ matrix.folder }}
+    needs: changes
+    if: needs.changes.outputs.python != '{"include":[]}'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.python) }}
+    uses: ./.github/workflows/_python-ci.yml
+    with:
+      folder: ${{ matrix.folder }}
+      compose: ${{ matrix.compose || false }}
 
   # form 은 PR 의 변경 범위를 보고 테스트를 골라 돌리므로 PR 과 머지 큐에서만 돈다. 머지 큐에서는 전체를 돌린다.
   form:
@@ -199,7 +213,7 @@ jobs:
         run: bash .github/scripts/check-image.sh "ci/${CONTEXT//\//-}:${GITHUB_SHA::12}"
 
   ci-ok:
-    needs: [changes, kotlin, node, go, form, monitoring, workflows, docker]
+    needs: [changes, kotlin, node, go, python, form, monitoring, workflows, docker]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

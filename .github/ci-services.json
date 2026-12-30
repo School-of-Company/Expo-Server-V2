@@ -4,9 +4,11 @@
     { "folder": "attendance" },
     { "folder": "excel", "env-file": true },
     { "folder": "expo" },
-    { "folder": "spo", "compose": true },
     { "folder": "user" }
   ],
   "node": ["config", "gateway", "notification"],
-  "go": ["gateway-go"]
+  "go": ["gateway-go"],
+  "python": [
+    { "folder": "spo", "compose": true }
+  ]
 }
