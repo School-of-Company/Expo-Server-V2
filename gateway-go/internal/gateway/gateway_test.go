@@ -120,6 +120,7 @@ func gatewayConfig(t *testing.T, publicPaths string) *config.Config {
 		"eureka":      map[string]string{"serviceUrl": "http://unused:8761/eureka"},
 		"routing":     map[string]any{"prefixes": map[string]string{"/forms": "expo-form-server", "/auth": "expo-auth-server", "/forms/special": "special", "/empty": ""}},
 		"publicPaths": json.RawMessage(publicPaths),
+		"rateLimit":   map[string]int{"ttlSeconds": 60, "limit": 1_000_000}, // 기본값 100 이면 다른 것을 보는 테스트가 막힌다
 	})
 	cfg, err := config.Parse(body)
 	if err != nil {
