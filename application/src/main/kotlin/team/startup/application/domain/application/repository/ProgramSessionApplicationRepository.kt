@@ -341,12 +341,18 @@ class ProgramSessionApplicationRepository(
             participantId,
         )
 
+    private fun applicationTable(type: ProgramSessionType): Pair<String, String> =
+        if (type == ProgramSessionType.STANDARD) {
+            "tb_standard_program_application" to "standard_program_id"
+        } else {
+            "tb_training_program_application" to "training_program_id"
+        }
+
     fun confirmedCount(
         type: ProgramSessionType,
         programId: Long,
     ): Long {
-        val table = if (type == ProgramSessionType.STANDARD) "tb_standard_program_application" else "tb_training_program_application"
-        val column = if (type == ProgramSessionType.STANDARD) "standard_program_id" else "training_program_id"
+        val (table, column) = applicationTable(type)
         return requireNotNull(jdbc.queryForObject("SELECT count(*) FROM $table WHERE $column = ?", Long::class.java, programId))
     }
 
@@ -467,8 +473,7 @@ class ProgramSessionApplicationRepository(
     ): Map<Long, SeatUsage> {
         if (programIds.isEmpty()) return emptyMap()
         val ids = programIds.distinct().toTypedArray()
-        val table = if (type == ProgramSessionType.STANDARD) "tb_standard_program_application" else "tb_training_program_application"
-        val column = if (type == ProgramSessionType.STANDARD) "standard_program_id" else "training_program_id"
+        val (table, column) = applicationTable(type)
         val usage = programIds.associateWith { SeatUsage() }.toMutableMap()
         jdbc.query(
             "SELECT $column, count(*) FROM $table WHERE $column = ANY(?) GROUP BY $column",
