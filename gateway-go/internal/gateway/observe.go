@@ -81,7 +81,8 @@ func (o *observation) end() {
 	switch {
 	case reason != nil && reason != http.ErrAbortHandler:
 		status = http.StatusInternalServerError
-		o.log.ErrorContext(o.request.Context(), fmt.Sprintf("Request handler panicked: %v", reason), "module", "Server", "stack_trace", string(debug.Stack()))
+		// 오류 알림은 stack_trace 의 첫 단어로 묶는다(monitoring/alerting/expo-errors-rules.yml).
+		o.log.ErrorContext(o.request.Context(), fmt.Sprintf("Request handler panicked: %v", reason), "module", "Server", "stack_trace", fmt.Sprintf("%T: %v\n%s", reason, reason, debug.Stack()))
 		reason = http.ErrAbortHandler // net/http 가 다시 남기지 않고 연결만 끊는다
 	case reason != nil, o.view.ClientLeft, o.response.failed:
 		status = statusClientLeft

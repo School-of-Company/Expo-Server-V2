@@ -192,7 +192,7 @@ func TestHandlerPanicIsRecorded(t *testing.T) {
 		}
 		o.wantOne("panic", "GET /x status: 500 (0ms) -> app", "ERROR", 500)
 		got := o.lines("Server")
-		if len(got) != 1 || got[0]["message"] != "Request handler panicked: boom\nline" || !strings.Contains(fmt.Sprint(got[0]["stack_trace"]), "TestHandlerPanicIsRecorded") {
+		if len(got) != 1 || got[0]["message"] != "Request handler panicked: boom\nline" || !strings.HasPrefix(fmt.Sprint(got[0]["stack_trace"]), "string: boom\nline\ngoroutine ") || !strings.Contains(fmt.Sprint(got[0]["stack_trace"]), "TestHandlerPanicIsRecorded") {
 			t.Errorf("panic 로그 %v", got)
 		}
 	})

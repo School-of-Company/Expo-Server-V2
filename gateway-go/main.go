@@ -37,7 +37,7 @@ func main() {
 	log := setupLogger(os.Stdout)
 	defer func() {
 		if reason := recover(); reason != nil {
-			log.Error(fmt.Sprintf("Gateway panicked: %v", reason), "module", "Bootstrap", "stack_trace", string(debug.Stack()))
+			log.Error(fmt.Sprintf("Gateway panicked: %v", reason), "module", "Bootstrap", "stack_trace", fmt.Sprintf("%T: %v\n%s", reason, reason, debug.Stack()))
 			os.Exit(2)
 		}
 	}()
