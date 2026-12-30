@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"net/http"
@@ -59,14 +58,10 @@ func authorizeDocs(docs *config.Docs, observer *observer, open, next http.Handle
 	})
 }
 
-// matchesBasicAuth 는 어느 쪽이 틀렸는지 응답 시간으로 드러나지 않게 두 값을 모두 비교한다. 길이가 달라도 같도록 해시를 비교한다.
+// matchesBasicAuth 는 이름과 비밀번호를 이어서 한 번에 비교한다. 어느 쪽이 틀렸는지 응답 시간으로 드러나지 않는다. 이름에는 콜론이 없다.
 func matchesBasicAuth(r *http.Request, want *config.BasicAuth) bool {
 	username, password, ok := r.BasicAuth()
-	same := func(a, b string) int {
-		x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-		return subtle.ConstantTimeCompare(x[:], y[:])
-	}
-	return ok && same(username, want.Username)&same(password, want.Password) == 1
+	return ok && subtle.ConstantTimeCompare([]byte(username+":"+password), []byte(want.Username+":"+want.Password)) == 1
 }
 
 // serveDocs 는 문서 화면에 답한다. 설정값은 HTML 에 끼워 넣지 않고 config.json 으로만 준다. 그래서 서비스 이름으로 스크립트를 넣을 수 없다.
