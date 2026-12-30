@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +25,19 @@ const deregisterTimeout = 7 * time.Second
 type Self struct {
 	HostName, IPAddr string
 	Port             int
+	// Metadata 는 등록에 함께 싣는 값이다. nil 이면 비어 있다.
+	Metadata map[string]string
+}
+
+// PrometheusMetadata 는 메트릭을 host:port 에 열었을 때 Prometheus 가 이 게이트웨이를 찾는 데 쓰는 값이다. Prometheus 는 ipAddr 로
+// 접속하므로, 그 주소로 닿을 수 없거나 포트를 알 수 없으면(0) nil 이다.
+func PrometheusMetadata(host string, port int, ipAddr string) map[string]string {
+	ip, err := netip.ParseAddr(ipAddr)
+	reachable := host == ipAddr || (err == nil && ((host == "0.0.0.0" && ip.Is4()) || host == "::"))
+	if port == 0 || !reachable {
+		return nil
+	}
+	return map[string]string{"prometheus.scrape": "true", "prometheus.port": strconv.Itoa(port), "prometheus.path": "/metrics"}
 }
 
 // Registration 은 이 게이트웨이의 등록 하나를 등록, 갱신, 해제한다. 동작은 @school-of-company/nestjs-eureka 와 같다.
@@ -89,6 +104,10 @@ func (r *Registration) heartbeat(ctx context.Context) {
 
 func (r *Registration) register(ctx context.Context) error {
 	enabled := func(port int) map[string]any { return map[string]any{"$": port, "@enabled": port != 0} }
+	metadata := r.self.Metadata
+	if metadata == nil {
+		metadata = map[string]string{} // null 이 아니라 {} 로 보낸다
+	}
 	body, err := json.Marshal(map[string]any{"instance": map[string]any{
 		"instanceId":         r.id(),
 		"hostName":           r.self.HostName,
@@ -101,7 +120,7 @@ func (r *Registration) register(ctx context.Context) error {
 		"secureVipAddress":   AppName,
 		"dataCenterInfo":     map[string]string{"@class": "com.netflix.appinfo.InstanceInfo$DefaultDataCenterInfo", "name": "MyOwn"},
 		"leaseInfo":          map[string]int{"renewalIntervalInSecs": int(r.interval.Seconds()), "durationInSecs": int(r.lease.Seconds())},
-		"metadata":           map[string]string{}, // Prometheus 정보는 #138 에서 더한다
+		"metadata":           metadata,
 		"lastDirtyTimestamp": time.Now().UnixMilli(),
 	}})
 	if err != nil {

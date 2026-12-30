@@ -321,3 +321,39 @@ func TestStopTimeIsBounded(t *testing.T) {
 		})
 	}
 }
+
+// ---- eureka-options.factory.spec.ts ----
+
+func TestPrometheusMetadata(t *testing.T) {
+	want := map[string]string{"prometheus.scrape": "true", "prometheus.port": "9464", "prometheus.path": "/metrics"}
+	for _, tt := range []struct {
+		host   string
+		port   int
+		ipAddr string
+		want   map[string]string
+	}{
+		{"10.0.0.9", 9464, "10.0.0.9", want},
+		{"0.0.0.0", 9464, "10.0.0.9", want},
+		{"::", 9464, "10.0.0.9", want},
+		{"::", 9464, "fd00::1", want},
+		{"0.0.0.0", 9464, "fd00::1", nil},
+		{"0.0.0.0", 9464, "gateway.internal", nil},
+		{"127.0.0.1", 9464, "10.0.0.9", nil},
+		{"10.0.0.9", 0, "10.0.0.9", nil},
+	} {
+		if got := PrometheusMetadata(tt.host, tt.port, tt.ipAddr); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s:%d %s: %v", tt.host, tt.port, tt.ipAddr, got)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		server, r, _ := setup(t, always(204))
+		r.self.Metadata = want
+		if err := r.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer r.Stop()
+		if !strings.Contains(server.bodies[0], `"metadata":{"prometheus.path":"/metrics","prometheus.port":"9464","prometheus.scrape":"true"}`) {
+			t.Errorf("본문 %s", server.bodies[0])
+		}
+	})
+}
