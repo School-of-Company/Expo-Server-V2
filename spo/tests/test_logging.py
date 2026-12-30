@@ -17,8 +17,13 @@ def test_formatter_writes_one_json_line_with_required_keys():
     line = JsonFormatter().format(record)
     assert "\n" not in line
     body = json.loads(line)
-    assert body["level"] == "WARNING"
+    assert body["level"] == "WARN"
     assert body["service"] == "expo-spo-server"
     assert body["module"] == "health"
     assert body["message"] == "줄\n바꿈 값"
     assert body["@timestamp"].endswith("+00:00")
+
+
+def test_critical_is_written_as_error():
+    record = logging.LogRecord("spo.health", logging.CRITICAL, __file__, 1, "x", (), None)
+    assert json.loads(JsonFormatter().format(record))["level"] == "ERROR"

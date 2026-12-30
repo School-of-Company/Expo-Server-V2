@@ -16,11 +16,15 @@ def module_of(logger_name: str) -> str:
     return segments[-2] if len(segments) >= 2 else segments[0]
 
 
+# Expo 로그 표준의 level 값(TRACE/DEBUG/INFO/WARN/ERROR)에 맞춘다
+_LEVELS = {"WARNING": "WARN", "CRITICAL": "ERROR"}
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         line = {
             "@timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
-            "level": record.levelname,
+            "level": _LEVELS.get(record.levelname, record.levelname),
             "service": SERVICE_NAME,
             "module": module_of(record.name),
             "logger_name": record.name,
