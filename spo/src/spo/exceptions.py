@@ -1,14 +1,11 @@
 """오류 응답은 기존 계약과 같은 {status, message} 형식으로 낸다."""
 
-import logging
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
-
-log = logging.getLogger(__name__)
 
 
 def _body(status: int, message: str) -> JSONResponse:
@@ -25,8 +22,8 @@ async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResp
     return _body(400, first.get("msg", "Bad Request"))
 
 
+# 로그는 남기지 않는다. ServerErrorMiddleware가 응답 뒤 예외를 다시 던져 uvicorn이 같은 JSON으로 한 번 남긴다
 async def _unexpected_error(_: Request, exc: Exception) -> JSONResponse:
-    log.error("처리하지 못한 오류", exc_info=exc)
     return _body(500, "Internal Server Error")
 
 
