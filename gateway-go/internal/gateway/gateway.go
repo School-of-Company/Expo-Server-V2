@@ -102,8 +102,8 @@ type response struct {
 	close   bool
 	traceID string
 
-	status int  // 보낸 상태 코드. 0 이면 아직 보내지 않았다
-	failed bool // 클라이언트에 쓰지 못했다
+	status int
+	failed bool
 }
 
 // Unwrap 은 http.ResponseController 가 원래 ResponseWriter 를 찾게 한다.
@@ -136,7 +136,7 @@ func (w *response) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// FlushError 는 http.ResponseController 가 부른다. 작은 조각은 여기서 처음 실패를 알 수 있다.
+// FlushError 에서야 작은 조각의 쓰기 실패를 알 수 있다.
 func (w *response) FlushError() error {
 	err := http.NewResponseController(w.ResponseWriter).Flush()
 	w.failed = w.failed || err != nil

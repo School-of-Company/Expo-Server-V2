@@ -340,7 +340,7 @@ func TestIdentityHeaders(t *testing.T) {
 				t.Errorf("%s: %s 가 전달됐다", name, dropped)
 			}
 		}
-		if got := h.Values("Traceparent"); len(got) != 1 || !traceparent.MatchString(got[0]) { // 게이트웨이가 만든 값만 간다
+		if got := h.Values("Traceparent"); len(got) != 1 || !traceparent.MatchString(got[0]) {
 			t.Errorf("%s: Traceparent %q", name, got)
 		}
 		if want, ok := strings.CutPrefix(tc.auth, "Authorization: "); ok && h.Get("Authorization") != want {
@@ -483,7 +483,7 @@ func TestForwardedHeaders(t *testing.T) {
 	addr := start(t, `["/forms"]`, instances(up.instance()))
 	send(t, addr, req("GET", "/forms"))
 	got := up.take()
-	delete(got[0].header, "Traceparent") // 게이트웨이가 붙인다. observe_test.go 가 확인한다
+	delete(got[0].header, "Traceparent")
 	if len(got) != 1 || len(got[0].header) != 0 || got[0].host != up.Listener.Addr().String() {
 		t.Errorf("클라이언트가 보내지 않은 헤더가 붙었거나 Host 가 다르다: %+v", got)
 	}

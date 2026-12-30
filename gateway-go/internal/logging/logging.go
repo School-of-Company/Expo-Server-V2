@@ -14,8 +14,7 @@ import (
 	"gateway-go/internal/eureka"
 )
 
-// New 는 level 이상의 줄을 out 에 쓰는 로거를 만든다. module 은 With("module", ...)으로 붙이고, 없으면 "app" 이다.
-// 요청의 ctx 를 받는 함수(ErrorContext 등)로 쓴 줄에는 traceId 가 붙는다.
+// New 의 로거는 요청의 ctx 를 받는 함수(ErrorContext 등)로 쓴 줄에 traceId 를 붙인다.
 func New(out io.Writer, level slog.Level) *slog.Logger {
 	json := slog.NewJSONHandler(out, &slog.HandlerOptions{Level: level, ReplaceAttr: rename})
 	return slog.New(handler{Handler: json}).With("service", eureka.AppName)
@@ -38,7 +37,6 @@ func rename(groups []string, attr slog.Attr) slog.Attr {
 	return attr
 }
 
-// handler 는 줄마다 빠진 module 과 요청의 traceId 를 채운다.
 type handler struct {
 	slog.Handler
 	hasModule bool
@@ -72,8 +70,7 @@ func (h handler) Handle(ctx context.Context, record slog.Record) error {
 	return h.Handler.Handle(ctx, record)
 }
 
-// Mirror 는 out 과 `<dir>/expo-gateway/app.log` 에 함께 쓴다. 로컬 Loki 가 이 파일을 읽는다. out 에 먼저 써서 파일이 실패해도
-// stdout 에는 남는다. 파일은 프로세스가 끝날 때까지 연다.
+// Mirror 는 로컬 Loki 가 읽는 파일에도 쓴다. out 에 먼저 써서 파일이 실패해도 stdout 에는 남는다.
 func Mirror(out io.Writer, dir string) (io.Writer, error) {
 	path := filepath.Join(dir, eureka.AppName, "app.log")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

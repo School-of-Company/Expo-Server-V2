@@ -82,7 +82,6 @@ func TestSeries(t *testing.T) {
 	if strings.Contains(body, `gateway_upstream_healthy_instances{app="gone"}`) {
 		t.Error("조회에 실패한 앱의 개수가 남아 있다")
 	}
-	// 대시보드의 CPU, 메모리 패널과 Go 런타임
 	for _, want := range []string{"process_cpu_seconds_total ", "process_resident_memory_bytes ", "go_goroutines "} {
 		if !strings.Contains(body, "\n"+want) {
 			t.Errorf("없는 메트릭: %s", want)
@@ -118,14 +117,13 @@ func TestServer(t *testing.T) {
 	}
 }
 
-// 0.0.0.0 은 Node 처럼 IPv4 만 연다. Go 의 기본은 IPv6 까지 연다.
 func TestIPv4WildcardDoesNotOpenIPv6(t *testing.T) {
 	server, addr, err := New().Serve("0.0.0.0", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer server.Close()
-	if server.ReadTimeout == 0 || server.WriteTimeout == 0 || server.IdleTimeout <= 15*time.Second { // 수집 간격 15초보다 길어야 연결을 다시 쓴다
+	if server.ReadTimeout == 0 || server.WriteTimeout == 0 || server.IdleTimeout <= 15*time.Second {
 		t.Errorf("제한 시간 %v %v %v", server.ReadTimeout, server.WriteTimeout, server.IdleTimeout)
 	}
 	if conn, err := net.Dial("tcp6", net.JoinHostPort("::1", strconv.Itoa(addr.(*net.TCPAddr).Port))); err == nil {

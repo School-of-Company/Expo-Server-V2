@@ -15,7 +15,7 @@ import (
 	"gateway-go/internal/metrics"
 )
 
-// wantSeries 는 "이름{라벨}" 마다 값을 본다. 값이 빈 문자열이면 없어야 한다.
+// wantSeries 의 값이 빈 문자열이면 없어야 한다.
 func wantSeries(t *testing.T, m *metrics.Metrics, want map[string]string) {
 	t.Helper()
 	w := httptest.NewRecorder()
@@ -59,14 +59,14 @@ func TestQuarantineMetrics(t *testing.T) {
 		f, lb, _ := setup(t, a, b)
 		wantHost(t, lb, hostA)
 		lb.ConnectFailed(t.Context(), "app", hostA, "refused")
-		lb.ConnectFailed(t.Context(), "app", hostA, "timeout") // 이미 격리돼 있다
+		lb.ConnectFailed(t.Context(), "app", hostA, "timeout")
 		wantHost(t, lb, hostB)
 		wantSeries(t, lb.metrics, map[string]string{
 			`upstream_connect_failures_total{app="app",reason="refused"}`: "1", `upstream_connect_failures_total{app="app",reason="timeout"}`: "1",
 			`upstream_quarantines_total{app="app"}`: "1", `upstream_quarantined_instances{app="app"}`: "1",
 		})
 		lb.ConnectFailed(t.Context(), "app", hostB, "unreachable")
-		_, _ = lb.Pick(t.Context(), "app") // 모두 격리돼도 개수는 그대로 알린다
+		_, _ = lb.Pick(t.Context(), "app")
 		wantSeries(t, lb.metrics, map[string]string{`upstream_quarantines_total{app="app"}`: "2", `upstream_quarantined_instances{app="app"}`: "2"})
 		time.Sleep(quarantineTime)
 		f.set(nil, 0, a, b)
@@ -134,7 +134,6 @@ func TestPollInstances(t *testing.T) {
 	})
 }
 
-// 조회가 간격보다 오래 걸리면 겹치거나 바로 이어 하지 않고 다음 10초 자리에 한다. 종료하면서 취소한 조회는 실패로 세지 않는다.
 func TestSlowPollDoesNotOverlap(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		running, most := 0, 0

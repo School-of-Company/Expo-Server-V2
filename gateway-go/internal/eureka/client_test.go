@@ -83,7 +83,7 @@ func TestInstancesRequest(t *testing.T) {
 }
 
 func TestInstancesFailover(t *testing.T) {
-	var mu sync.Mutex // 제한 시간이 지난 요청의 핸들러는 조회가 끝난 뒤에도 돈다
+	var mu sync.Mutex
 	hits := map[string]int{}
 	count := func(name string) int {
 		mu.Lock()

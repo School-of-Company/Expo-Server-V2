@@ -55,10 +55,10 @@ type exchange struct {
 	body    *clientBody
 	// connected 는 서비스와의 연결을 얻으면 불린다.
 	connected func()
-	startedAt time.Time  // 첫 인스턴스를 고른 때
-	status    int        // 서비스가 답한 상태 코드. 0 이면 답을 받지 못했다
-	conn      net.Conn   // 지금 시도가 얻은 연결. 없으면 nil
-	span      trace.Span // 지금 시도
+	startedAt time.Time
+	status    int // 0 이면 답을 받지 못했다
+	conn      net.Conn
+	span      trace.Span
 
 	mu         sync.Mutex
 	release    func()      // 잡은 자리를 돌려준다. 없으면 nil
@@ -113,7 +113,6 @@ func (x *exchange) send(proxy http.Handler, w http.ResponseWriter, r *http.Reque
 	return x.err
 }
 
-// endSpan 은 서비스로 보낸 시도 하나의 span 을 끝낸다. 서비스는 이 span 의 아래에 붙는다.
 func (x *exchange) endSpan(r *http.Request) {
 	if x.span.IsRecording() {
 		view, upstream := request.From(r), x.upstreamAddresses()
@@ -131,7 +130,7 @@ func (x *exchange) endSpan(r *http.Request) {
 		}
 		err := x.err
 		if err == nil {
-			err = x.failure(r) // 응답을 받다 떠난 클라이언트는 오류가 아니다. SSE 는 늘 그렇게 끝난다
+			err = x.failure(r) // 떠난 클라이언트는 오류가 아니다
 		}
 		if err != nil {
 			failSpan(x.span, errorCode(err), errorCode(err))
@@ -142,7 +141,7 @@ func (x *exchange) endSpan(r *http.Request) {
 	x.span.End()
 }
 
-// upstreamAddresses 는 지금 시도가 쓴 연결의 주소다. 연결을 열지 못했으면 비어 있다. 답이 없는 연결 시도는 로컬 포트까지 안다.
+// upstreamAddresses 는 답이 없는 연결 시도면 로컬 주소만 돌려준다.
 func (x *exchange) upstreamAddresses() addresses {
 	if x.conn != nil {
 		return addressesOf(x.conn.LocalAddr(), x.conn.RemoteAddr().String())
@@ -482,10 +481,10 @@ func trackDial(dial dialFunc) dialFunc {
 	}
 }
 
-// synWait 은 답이 없는 연결 시도의 로컬 주소를 읽는 때다. 제한 시간이 지나면 소켓이 닫혀 읽을 수 없다.
+// synWait 은 로컬 주소를 읽는 때다. 제한 시간이 지나면 소켓이 닫혀 읽을 수 없다.
 const synWait = upstreamConnectTimeout - 100*time.Millisecond
 
-// dialUpstream 은 upstreamConnectTimeout 안에 연결한다. 답이 없으면 exchange 에 로컬 주소를 남겨 패킷 기록에서 SYN 을 찾을 수 있게 한다.
+// dialUpstream 은 답이 없으면 로컬 주소를 남겨 패킷 기록에서 SYN 을 찾을 수 있게 한다.
 func dialUpstream(ctx context.Context, network, addr string) (net.Conn, error) {
 	x, _ := ctx.Value(exchangeKey{}).(*exchange)
 	var timer *time.Timer
@@ -508,7 +507,6 @@ func dialUpstream(ctx context.Context, network, addr string) (net.Conn, error) {
 	return conn, err
 }
 
-// localAddress 는 이미 닫힌 소켓이면 nil 을 돌려준다.
 func localAddress(socket syscall.RawConn) (local net.Addr) {
 	_ = socket.Control(func(fd uintptr) {
 		switch addr, _ := syscall.Getsockname(int(fd)); addr := addr.(type) {
@@ -538,8 +536,7 @@ func connectFailure(err error) string {
 	return ""
 }
 
-// failure 는 응답을 시작한 뒤 서비스 때문에 끊긴 이유다. 클라이언트가 떠났거나, 응답을 받아 가지 않았거나,
-// 본문을 잘못 보낸 것이면 nil 이다.
+// failure 는 응답을 시작한 뒤의 서비스 장애다. 클라이언트 탓이면 nil 이다.
 func (x *exchange) failure(r *http.Request) error {
 	switch cause := context.Cause(x.ctx); cause {
 	case errUpstreamTimeout:

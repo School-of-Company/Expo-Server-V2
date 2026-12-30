@@ -1,7 +1,7 @@
 // Package metrics 는 게이트웨이의 메트릭을 모으고 별도 포트로 연다. 이름, 라벨, 구간은 gateway/src/metrics/metrics.service.ts 와
 // 같아야 한다. 알림과 대시보드가 이 이름을 쓴다.
 //
-// 라벨에는 종류가 정해진 값만 쓴다. 경로, 사용자, 토큰을 넣지 않는다. app 은 라우팅 표의 Eureka 앱 이름이다.
+// 라벨에 경로, 사용자, 토큰처럼 종류가 끝없는 값을 넣지 않는다.
 package metrics
 
 import (
@@ -19,13 +19,11 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-// latencyBuckets 는 이 게이트웨이의 응답 시간이 몰린 구간을 촘촘하게 나눈다.
 var latencyBuckets = []float64{
 	0.0005, 0.001, 0.0025, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04,
 	0.05, 0.06, 0.075, 0.1, 0.15, 0.25, 0.5, 1, 2.5, 5, 10,
 }
 
-// Metrics 는 여러 고루틴에서 함께 쓸 수 있다.
 type Metrics struct {
 	registry *prometheus.Registry
 
@@ -64,24 +62,24 @@ func New() *Metrics {
 	}
 }
 
-// Request 는 끝난 요청 하나를 센다. app 이 비어 있으면 맞는 접두사가 없는 요청이다.
+// Request 의 app 이 비어 있으면 맞는 접두사가 없는 요청이다.
 func (m *Metrics) Request(method string, status int, app string, took time.Duration) {
 	switch method {
 	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
 	default:
-		method = "OTHER" // 클라이언트가 정하는 값이라 종류를 묶는다
+		method = "OTHER"
 	}
 	app = cmp.Or(app, "unmatched")
 	m.requests.WithLabelValues(method, strconv.Itoa(status), app).Inc()
 	m.requestDuration.WithLabelValues(app, strconv.Itoa(status/100)+"xx").Observe(took.Seconds())
 }
 
-// Upstream 은 요청을 넘긴 때부터 서비스의 응답 헤더가 온 때까지다. 응답이 온 요청만 센다.
+// Upstream 은 응답 헤더가 온 요청만 센다.
 func (m *Metrics) Upstream(app string, took time.Duration) {
 	m.upstreamDuration.WithLabelValues(app).Observe(took.Seconds())
 }
 
-// EurekaLookup 은 요청 때문에 한 실제 조회만 센다. 캐시로 답한 요청과 PollInstances 의 조회는 세지 않는다.
+// EurekaLookup 은 캐시로 답한 요청과 PollInstances 의 조회를 세지 않는다.
 func (m *Metrics) EurekaLookup(app string, took time.Duration, ok bool) {
 	m.lookupDuration.WithLabelValues(app).Observe(took.Seconds())
 	if !ok {
@@ -89,12 +87,11 @@ func (m *Metrics) EurekaLookup(app string, took time.Duration, ok bool) {
 	}
 }
 
-// HealthyInstances 와 PollFailure 는 upstream.PollInstances 만 부른다.
 func (m *Metrics) HealthyInstances(app string, count int) {
 	m.healthy.WithLabelValues(app).Set(float64(count))
 }
 
-// PollFailure 는 실패를 세고 마지막 개수를 지운다. 오래된 값보다 값이 없는 편이 낫다.
+// PollFailure 는 마지막 개수를 지운다. 오래된 값보다 값이 없는 편이 낫다.
 func (m *Metrics) PollFailure(app string) {
 	m.healthy.DeleteLabelValues(app)
 	m.pollFailures.WithLabelValues(app).Inc()
@@ -116,7 +113,6 @@ func (m *Metrics) QuarantinedInstances(app string, count int) {
 
 func (m *Metrics) UpstreamRetry(app string) { m.retries.WithLabelValues(app).Inc() }
 
-// Handler 는 `GET /metrics` 만 답한다. 나머지는 404 다.
 func (m *Metrics) Handler() http.Handler {
 	render := promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{ErrorHandling: promhttp.HTTPErrorOnError})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +124,7 @@ func (m *Metrics) Handler() http.Handler {
 	})
 }
 
-// Serve 는 Handler 를 따로 여는 포트에 띄우고 연 주소를 돌려준다. 공개 포트에 두지 않아야 게이트웨이를 거쳐 읽을 수 없다.
+// Serve 는 공개 포트와 다른 포트에 연다.
 func (m *Metrics) Serve(host string, port int) (*http.Server, net.Addr, error) {
 	network := "tcp"
 	if addr, err := netip.ParseAddr(host); err == nil && addr.Is4() {

@@ -51,7 +51,7 @@ func TestReadMetricsEnv(t *testing.T) {
 		{nil, &MetricsBind{"127.0.0.1", 9464}},
 		{map[string]string{"METRICS_HOST": "10.0.0.5", "METRICS_PORT": "9100"}, &MetricsBind{"10.0.0.5", 9100}},
 		{map[string]string{"METRICS_PORT": "0"}, &MetricsBind{"127.0.0.1", 0}},
-		{map[string]string{"METRICS_ENABLED": "false", "METRICS_PORT": "abc"}, nil}, // 끄면 나머지는 보지 않는다
+		{map[string]string{"METRICS_ENABLED": "false", "METRICS_PORT": "abc"}, nil},
 	} {
 		got, err := ReadMetricsEnv(lookupIn(tt.env))
 		if err != nil || (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {

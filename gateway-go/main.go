@@ -92,7 +92,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// 메트릭 포트는 닫지 않는다. 요청을 마무리하는 동안에도 읽을 수 있고, 프로세스가 끝나면 함께 닫힌다.
+	// 메트릭 포트는 요청을 마무리하는 동안에도 읽을 수 있게 닫지 않는다.
 	metadata := startMetrics(telemetry.Metrics, metricsBind, ipAddr, boot)
 	self := eureka.Self{HostName: hostName, IPAddr: ipAddr, Port: listener.Addr().(*net.TCPAddr).Port, Metadata: metadata}
 	registration := registry.Registration(self, cfg.Eureka.Heartbeat, cfg.Eureka.Lease, log.With("module", "Eureka"))
@@ -128,13 +128,12 @@ func run(log *slog.Logger) error {
 	return context.Cause(stopping)
 }
 
-// flush 는 남은 span 을 내보낸다. 종료 시간을 다 썼으면 버린다. 답이 없는 수집기가 종료를 flushTimeout 넘게 늦추지 못한다.
 func flush(tracer *tracing.Tracer, deadline time.Time) {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
-	_ = tracer.Shutdown(ctx) // 실패는 tracing 이 남긴다
+	_ = tracer.Shutdown(ctx)
 }
 
 // terminated 는 신호를 받아 정상적으로 끝났다는 뜻이다.
@@ -153,7 +152,7 @@ func die(sig syscall.Signal) {
 	os.Exit(0)
 }
 
-// setupLogger 는 로그를 준비한다. 다른 무엇보다 먼저 불러야 시작 실패도 JSON 으로 남는다.
+// setupLogger 를 가장 먼저 불러야 시작 실패도 JSON 으로 남는다.
 func setupLogger(out io.Writer) *slog.Logger {
 	home, _ := os.UserHomeDir()
 	env := config.ReadLogEnv(os.LookupEnv, filepath.Join(home, ".expo", "logs"))
@@ -174,7 +173,7 @@ func setupLogger(out io.Writer) *slog.Logger {
 	return log
 }
 
-// startMetrics 는 메트릭 포트를 연다. 열지 못해도 게이트웨이는 계속 시작한다. 열었을 때만 Eureka 에 실을 값을 돌려준다.
+// startMetrics 가 실패해도 게이트웨이는 계속 시작한다.
 func startMetrics(m *metrics.Metrics, bind *config.MetricsBind, ipAddr string, log *slog.Logger) map[string]string {
 	if bind == nil {
 		return nil

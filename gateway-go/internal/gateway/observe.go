@@ -28,24 +28,21 @@ import (
 	"gateway-go/internal/tracing"
 )
 
-// statusClientLeft 는 응답을 다 받기 전에 떠난 클라이언트를 기록하는 값이다(nginx 의 관례). 클라이언트에 보내지는 않는다.
+// statusClientLeft 는 기록에만 쓴다(nginx 의 관례).
 const statusClientLeft = 499
 
-// Telemetry 는 요청을 기록할 곳이다.
 type Telemetry struct {
 	Metrics   *metrics.Metrics
 	Tracer    *tracing.Tracer // nil 이면 span 을 내보내지 않는다
 	AccessLog bool
 }
 
-// observer 는 요청마다 추적을 시작하고, 끝나면 로그 한 줄, 메트릭, span 을 남긴다.
 type observer struct {
 	Telemetry
 	log  *slog.Logger
 	docs *config.Docs
 }
 
-// observation 은 요청 하나의 기록이다.
 type observation struct {
 	*observer
 	request   *http.Request
@@ -55,9 +52,8 @@ type observation struct {
 	startedAt time.Time
 }
 
-// begin 은 새 추적을 담은 요청을 돌려준다. 받은 traceparent 는 보지 않는다. 뒤이어 end 를 defer 해야 한다.
+// begin 은 받은 traceparent 를 버리고 새 추적을 시작한다. 뒤이어 end 를 defer 해야 한다.
 func (o *observer) begin(w *response, r *http.Request, view *request.View) (*http.Request, *observation) {
-	// 상태 확인 요청은 계속 오므로 span 을 만들지 않는다.
 	ctx, span := o.Tracer.Server(r.Context(), spanMethod(r.Method)+" /", view.Path != "/health" && !isReady(r, view))
 	r = r.WithContext(ctx)
 	w.traceID = span.SpanContext().TraceID().String()
@@ -65,7 +61,7 @@ func (o *observer) begin(w *response, r *http.Request, view *request.View) (*htt
 		local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 		client := addressesOf(local, r.RemoteAddr)
 		span.SetAttributes(append(methodAttributes(r.Method),
-			attribute.String("http.route", "/"), // 모든 경로를 한 곳에서 받는다
+			attribute.String("http.route", "/"),
 			attribute.String("url.scheme", "http"),
 			attribute.String("url.path", loggedPath(view)),
 			attribute.String("network.protocol.version", strconv.Itoa(r.ProtoMajor)+"."+strconv.Itoa(r.ProtoMinor)),
@@ -79,7 +75,6 @@ func (o *observer) begin(w *response, r *http.Request, view *request.View) (*htt
 	return r, &observation{o, r, view, w, span, time.Now()}
 }
 
-// end 는 요청 하나에 정확히 한 번 기록한다. defer 로 불러야 panic 으로 끝난 요청도 기록한다.
 func (o *observation) end() {
 	took, status := time.Since(o.startedAt), cmp.Or(o.response.status, http.StatusOK)
 	reason := recover()
@@ -87,7 +82,7 @@ func (o *observation) end() {
 	case reason != nil && reason != http.ErrAbortHandler:
 		status = http.StatusInternalServerError
 		o.log.ErrorContext(o.request.Context(), fmt.Sprintf("Request handler panicked: %v", reason), "module", "Server", "stack_trace", string(debug.Stack()))
-		reason = http.ErrAbortHandler // 이미 남겼다. net/http 가 다시 남기지 않고 연결만 끊는다
+		reason = http.ErrAbortHandler // net/http 가 다시 남기지 않고 연결만 끊는다
 	case reason != nil, o.view.ClientLeft, o.response.failed:
 		status = statusClientLeft
 	}
@@ -113,7 +108,7 @@ func (o *observation) end() {
 	}
 }
 
-// logAccess 는 NestJS 의 HttpAccessLogMiddleware 와 같은 줄을 쓴다. 쿼리와 헤더는 싣지 않는다.
+// logAccess 의 형식은 NestJS 의 HttpAccessLogMiddleware 와 같다.
 func (o *observation) logAccess(status int, took time.Duration) {
 	level := slog.LevelInfo
 	switch {
@@ -129,15 +124,13 @@ func (o *observation) logAccess(status int, took time.Duration) {
 	o.log.Log(o.request.Context(), level, message, "module", "HttpAccess")
 }
 
-// isDocsSource 는 문서 화면이 읽는 서비스의 OpenAPI 경로인지 본다.
 func (o *observer) isDocsSource(path string) bool {
 	return o.docs != nil && slices.ContainsFunc(o.docs.Services, func(service config.DocsService) bool { return service.URL == path })
 }
 
 func isDocs(path string) bool { return request.HasPrefix(path, "/docs") }
 
-// loggedPath 는 로그와 span 에 쓸 경로다. 비ASCII 바이트가 그대로 온 경로(400)는 화면의 글자 순서를 바꾸는 문자를 담을 수 있어 가린다.
-// "/" 로 시작하지 않는 것은 경로가 아니다(`http:user:pw@host/x`). 비밀번호가 있을 수 있어 통째로 가린다.
+// loggedPath 는 화면의 글자 순서를 바꾸는 바이트와, 비밀번호가 있을 수 있는 대상(`http:user:pw@host/x`)을 가린다.
 func loggedPath(view *request.View) string {
 	if !strings.HasPrefix(view.Path, "/") && view.Path != "*" {
 		return "?"
@@ -150,7 +143,6 @@ func loggedPath(view *request.View) string {
 	}, view.Path)
 }
 
-// spanMethod 는 클라이언트가 만든 메서드 이름으로 span 의 종류가 늘지 않게 한다.
 func spanMethod(method string) string {
 	if isKnownMethod(method) {
 		return method
@@ -178,7 +170,6 @@ func failSpan(span trace.Span, kind, description string) {
 	span.SetStatus(codes.Error, description)
 }
 
-// addresses 는 연결 하나의 양쪽 주소다. 게이트웨이 양쪽에서 뜬 패킷 기록과 맞춰 볼 수 있다.
 type addresses struct {
 	LocalAddress  string `json:"localAddress,omitempty"`
 	LocalPort     int    `json:"localPort,omitempty"`
@@ -202,13 +193,13 @@ func splitAddress(s string) (string, int) {
 	return addr.Addr().Unmap().String(), int(addr.Port())
 }
 
-// logFailure 는 서비스 때문에 실패한 요청을 한 줄로 남긴다. 필드는 NestJS 의 upstream-failure-log.ts 와 같다.
+// logFailure 의 필드는 NestJS 의 upstream-failure-log.ts 와 같다.
 func (x *exchange) logFailure(log *slog.Logger, r *http.Request, status int, err error) {
 	message := "upstream_error"
 	if errors.Is(err, errUpstreamTimeout) {
 		message = "upstream_timeout"
 		if x.status != 0 {
-			message = "upstream_stalled" // 응답을 시작한 뒤에 멈췄다
+			message = "upstream_stalled"
 		}
 	}
 	view := request.From(r)
@@ -232,8 +223,7 @@ var errnoNames = map[syscall.Errno]string{
 	syscall.EMFILE: "EMFILE", syscall.ENFILE: "ENFILE", syscall.EADDRNOTAVAIL: "EADDRNOTAVAIL",
 }
 
-// errorCode 는 로그와 span 에 쓸 실패 이유다. 되도록 Node 와 같은 이름을 쓴다. 정해 둔 말만 쓴다. net/http 의 오류 글에는 서비스가
-// 보낸 내용이 들어갈 수 있다.
+// errorCode 는 정해 둔 말만 쓴다. net/http 의 오류 글에는 서비스가 보낸 내용이 들어갈 수 있다.
 func errorCode(err error) string {
 	if errors.Is(err, errUpstreamTimeout) {
 		return errUpstreamTimeout.Error()
@@ -246,7 +236,7 @@ func errorCode(err error) string {
 	}
 	switch {
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, errUpstreamClosed):
-		return "ECONNRESET" // Node 는 답 없이 닫힌 연결도 이 이름으로 알린다
+		return "ECONNRESET" // Node 와 같은 이름
 	case errors.Is(err, context.Canceled):
 		return "canceled"
 	case strings.Contains(err.Error(), "malformed"):

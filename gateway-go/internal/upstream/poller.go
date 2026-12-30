@@ -13,11 +13,9 @@ import (
 
 const pollInterval = 10 * time.Second
 
-// healthy 는 Eureka 가 UP 이라고 하고 HTTP 포트가 있는 인스턴스다. 실제로 닿는지는 알 수 없다.
 func healthy(instance eureka.Instance) bool { return instance.Status == "UP" && instance.Port != 0 }
 
-// PollInstances 는 ctx 가 끝날 때까지 앱마다 UP 인스턴스 수를 센다. 요청이 없는 동안의 장애도 메트릭에 보이게 한다.
-// 요청 경로의 조회 메트릭은 건드리지 않는다. 실패는 로그와 메트릭으로만 남는다.
+// PollInstances 는 요청이 없는 동안의 장애도 메트릭에 보이게 한다. 요청 경로의 조회 메트릭은 건드리지 않는다.
 func PollInstances(ctx context.Context, lookup LookupFunc, apps []string, log *slog.Logger, m *metrics.Metrics) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
@@ -26,8 +24,8 @@ func PollInstances(ctx context.Context, lookup LookupFunc, apps []string, log *s
 		for _, app := range apps {
 			wg.Go(func() { poll(ctx, lookup, app, log, m) })
 		}
-		wg.Wait() // 느린 조회가 겹치지 않는다
-		select {  // 조회하는 동안 지난 차례는 건너뛴다. 남겨 두면 쉬지 않고 이어서 조회한다
+		wg.Wait()
+		select { // 조회하는 동안 밀린 차례를 버린다
 		case <-ticker.C:
 		default:
 		}

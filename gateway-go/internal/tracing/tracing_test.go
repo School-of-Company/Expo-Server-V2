@@ -25,7 +25,6 @@ import (
 	"gateway-go/internal/config"
 )
 
-// collector 는 OTLP/HTTP 요청을 모으는 수집기다.
 type collector struct {
 	*httptest.Server
 	mu     sync.Mutex
@@ -55,7 +54,6 @@ func newCollector(t *testing.T, handle http.HandlerFunc) *collector {
 
 var traceparent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-(0[01])$`)
 
-// 내보내지 않아도 요청마다 새 추적을 만들고 표본으로 표시한다. 서비스가 그 추적에 이어 붙인다.
 func TestWithoutExport(t *testing.T) {
 	tracer, err := Start(config.Tracing{Probability: 1}, slog.New(slog.DiscardHandler))
 	if err != nil || tracer != nil {
@@ -81,7 +79,6 @@ func TestWithoutExport(t *testing.T) {
 
 func TestExport(t *testing.T) {
 	c := newCollector(t, nil)
-	// SDK 가 스스로 읽는 변수로 목적지, 헤더, 표본, 자원 정보가 바뀌면 안 된다.
 	for name, value := range map[string]string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1", "OTEL_EXPORTER_OTLP_HEADERS": "x-secret=1", "OTEL_EXPORTER_OTLP_TRACES_COMPRESSION": "gzip", "OTEL_TRACES_SAMPLER": "always_off",
 		"OTEL_RESOURCE_ATTRIBUTES": "leak=resource", "OTEL_SERVICE_NAME": "other", "OTEL_SDK_DISABLED": "true", "OTEL_BSP_MAX_QUEUE_SIZE": "1", "OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT": "0", "HTTP_PROXY": "http://127.0.0.1:1",
@@ -138,7 +135,6 @@ func TestSamplingIsParentBased(t *testing.T) {
 	}
 }
 
-// 클라이언트의 추적은 ctx 에 들어 있어도 잇지 않는다.
 func TestServerSpanIsAlwaysRoot(t *testing.T) {
 	c := newCollector(t, nil)
 	tracer, _ := Start(config.Tracing{Endpoint: c.URL + "/v1/traces", Probability: 1}, slog.New(slog.DiscardHandler))
@@ -152,7 +148,6 @@ func TestServerSpanIsAlwaysRoot(t *testing.T) {
 	}
 }
 
-// 답하지 않는 수집기가 요청을 붙잡거나 종료를 늦추면 안 되고, 실패는 로그로 남아야 한다.
 func TestSlowCollectorDoesNotBlock(t *testing.T) {
 	release := make(chan struct{})
 	c := newCollector(t, func(_ http.ResponseWriter, r *http.Request) {
@@ -161,7 +156,7 @@ func TestSlowCollectorDoesNotBlock(t *testing.T) {
 		case <-r.Context().Done():
 		}
 	})
-	defer waitForProcessor(t) // 남은 고루틴이 다음 테스트의 로그에 쓴다
+	defer waitForProcessor(t)
 	defer close(release)
 	log, out := newLog()
 	tracer, err := Start(config.Tracing{Endpoint: c.URL + "/v1/traces", Probability: 1}, log)
@@ -206,7 +201,7 @@ type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-// 죽은 수집기는 한 묶음 안에 로그로 드러나야 한다. SDK 의 기본 재시도는 30초 동안 아무것도 남기지 않는다.
+// SDK 의 기본 재시도는 30초 동안 아무것도 남기지 않는다.
 func TestDeadCollectorIsLoggedSoon(t *testing.T) {
 	c := newCollector(t, nil)
 	c.Close()
@@ -219,7 +214,7 @@ func TestDeadCollectorIsLoggedSoon(t *testing.T) {
 		return len(p), nil
 	}), nil))
 	tracer, _ := Start(config.Tracing{Endpoint: c.URL + "/v1/traces", Probability: 1}, log)
-	for range 512 { // 한 묶음을 채우면 5초를 기다리지 않는다
+	for range 512 { // 한 묶음
 		_, span := tracer.Server(t.Context(), "GET /", true)
 		span.End()
 	}
@@ -234,7 +229,6 @@ func TestDeadCollectorIsLoggedSoon(t *testing.T) {
 	_ = tracer.Shutdown(t.Context())
 }
 
-// syncBuffer 는 SDK 의 고루틴이 쓰는 동안에도 읽을 수 있다.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -257,7 +251,6 @@ func newLog() (*slog.Logger, *syncBuffer) {
 	return slog.New(slog.NewJSONHandler(out, nil)), out
 }
 
-// waitForProcessor 는 Shutdown 이 기다리지 못한 SDK 의 고루틴이 끝날 때까지 기다린다.
 func waitForProcessor(t *testing.T) {
 	stacks := make([]byte, 1<<20)
 	for range 500 {
@@ -269,7 +262,6 @@ func waitForProcessor(t *testing.T) {
 	t.Errorf("SDK 의 고루틴이 끝나지 않았다\n%s", stacks[:runtime.Stack(stacks, true)])
 }
 
-// export 는 span 하나를 내보내고 남은 로그를 돌려준다.
 func export(t *testing.T, c *collector) string {
 	log, out := newLog()
 	tracer, err := Start(config.Tracing{Endpoint: c.URL + "/v1/traces", Probability: 1}, log)
@@ -282,7 +274,6 @@ func export(t *testing.T, c *collector) string {
 	return out.String()
 }
 
-// 리다이렉트를 따라가면 302 는 GET 이 되어 span 이 조용히 사라지고, 307 은 같은 묶음을 10번 보낸다.
 func TestCollectorRedirectIsAFailure(t *testing.T) {
 	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect} {
 		var calls atomic.Int32
@@ -307,7 +298,7 @@ func TestCollectorErrorTextIsLimited(t *testing.T) {
 	}
 }
 
-// failing 은 span 을 받지 않았는데 끝내지 못하는 processor 다. 종료 시간을 다 쓴 SDK 가 그렇다.
+// failing 은 종료 시간을 다 쓴 SDK 를 흉내 낸다.
 type failing struct{ sdktrace.SpanProcessor }
 
 func (failing) Shutdown(context.Context) error { return context.DeadlineExceeded }

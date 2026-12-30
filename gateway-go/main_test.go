@@ -24,7 +24,7 @@ func TestStandardLogIsJSON(t *testing.T) {
 	}
 }
 
-// net/http 는 유휴 연결에 온 바이트를 그대로 표준 log 에 쓴다. 서비스의 응답 본문이 로그에 남으면 안 된다.
+// net/http 는 유휴 연결에 온 바이트를 그대로 표준 log 에 쓴다.
 func TestStandardLogDropsResponseBody(t *testing.T) {
 	const secret = "phone=01012345678"
 	for name, tc := range map[string]struct{ method, answer string }{

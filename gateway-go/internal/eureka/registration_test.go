@@ -361,7 +361,7 @@ func TestPrometheusMetadata(t *testing.T) {
 	})
 }
 
-// 운영 화면은 message 만 보여 준다. 이유가 거기에 있어야 하고, 비밀번호나 서버가 보낸 내용은 없어야 한다.
+// 운영 화면은 message 만 보여 준다.
 func TestFailureReasonIsInMessage(t *testing.T) {
 	garbage, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

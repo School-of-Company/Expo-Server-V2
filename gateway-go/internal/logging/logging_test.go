@@ -16,7 +16,6 @@ import (
 	"gateway-go/internal/config"
 )
 
-// parse 는 줄마다 JSON 객체 하나인지 확인한다.
 func parse(t *testing.T, out string) []map[string]any {
 	t.Helper()
 	var lines []map[string]any
@@ -80,7 +79,6 @@ func TestTraceIDComesFromContext(t *testing.T) {
 	}
 }
 
-// 메시지에 든 줄바꿈과 잘못된 바이트로 다른 줄을 만들 수 없다.
 func TestMessageCannotForgeALine(t *testing.T) {
 	var out bytes.Buffer
 	New(&out, slog.LevelInfo).Info("a\r\n{\"level\":\"INFO\"}\xff\u2028", "key", "b\n\xfe")
@@ -92,7 +90,7 @@ func TestMessageCannotForgeALine(t *testing.T) {
 func TestMirror(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "expo-gateway", "app.log")
-	for _, text := range []string{"one", "two"} { // 다시 시작해도 이어 쓴다
+	for _, text := range []string{"one", "two"} {
 		var out bytes.Buffer
 		mirrored, err := Mirror(&out, dir)
 		if err != nil {

@@ -135,7 +135,7 @@ func (x *exchange) fail(w http.ResponseWriter, r *http.Request, err error, log *
 	case errors.Is(err, errUpstreamTimeout):
 		status = http.StatusGatewayTimeout
 	}
-	// 상한에 닿은 것은 Balancer 가 남긴다. 인스턴스가 없거나 Eureka 조회가 실패한 것은 메트릭과 PollInstances 의 로그에 있다.
+	// 나머지 이유는 Balancer 와 PollInstances 가 남긴다.
 	if request.From(r).Target != "" && !errors.Is(err, upstream.ErrBusy) {
 		x.logFailure(log, r, status, err)
 	}

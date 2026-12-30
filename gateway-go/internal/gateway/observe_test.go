@@ -32,7 +32,6 @@ import (
 
 var traceparent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-01$`)
 
-// observed 는 요청 기록을 모두 켠 fixture 다.
 type observed struct {
 	*fixture
 	telemetry Telemetry
@@ -47,7 +46,6 @@ func observe(t *testing.T, hosts ...host) *observed {
 
 type line = map[string]any
 
-// lines 는 module 의 줄만 돌려준다. 모든 줄이 JSON 이고 traceId 를 갖는지도 본다.
 func (o *observed) lines(module string) []line {
 	o.t.Helper()
 	var found []line
@@ -66,7 +64,6 @@ func (o *observed) lines(module string) []line {
 	return found
 }
 
-// wantOne 은 요청 하나가 끝난 뒤 접근 로그, 메트릭, 서버 span 이 하나씩이고 상태가 같은지 본다.
 func (o *observed) wantOne(name, message, level string, status int) line {
 	o.t.Helper()
 	synctest.Wait()
@@ -243,7 +240,7 @@ func TestGatewayAnswersAreRecorded(t *testing.T) {
 		if strings.Contains(out, "SECRET") {
 			t.Errorf("%s: 쿼리가 로그에 있다: %s", raw, out)
 		}
-		for range 100 { // 응답을 받은 뒤에 센다
+		for range 100 {
 			if count(before, want.series) != count(scrape(m), want.series) {
 				break
 			}
@@ -289,7 +286,6 @@ func (b *syncBuffer) take() {
 	b.buf.Reset()
 }
 
-// wait 은 응답을 받은 뒤 쓰이는 줄을 잠깐 기다린다.
 func (b *syncBuffer) wait(some bool) string {
 	for range 100 {
 		if !some || b.String() != "" {
@@ -343,7 +339,6 @@ func TestFailureLine(t *testing.T) {
 	})
 }
 
-// 두 연결의 주소가 모두 있어야 게이트웨이 양쪽의 패킷 기록과 맞춰 볼 수 있다(#9).
 func TestFailureLineHasBothConnections(t *testing.T) {
 	up := newStub(t, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
 	var log syncBuffer
@@ -365,7 +360,6 @@ func TestFailureLineHasBothConnections(t *testing.T) {
 	}
 }
 
-// 답이 없는 SYN 도 로컬 포트로 찾을 수 있어야 한다.
 func TestLocalAddressOfConnectingSocket(t *testing.T) {
 	up := newStub(t, nil)
 	var socket syscall.RawConn
@@ -438,7 +432,7 @@ func TestTrace(t *testing.T) {
 				if len(spans) != 2 {
 					t.Fatalf("span %d개", len(spans))
 				}
-				client, server := spans[0], spans[1] // 먼저 끝난 순서
+				client, server := spans[0], spans[1]
 				if client.SpanContext.SpanID().String() != parent[2] || client.Parent.SpanID() != server.SpanContext.SpanID() || server.Parent.IsValid() || server.SpanContext.TraceID().String() != id[0] {
 					t.Errorf("부모 관계가 틀렸다: %v %v", client, server)
 				}
@@ -460,7 +454,7 @@ func TestStatusChecksHaveNoSpan(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := observe(t, service(t, ok))
 		_, _, _ = o.ask("GET /ready HTTP/1.1\r\nHost: a\r\n\r\n")
-		_, _, _ = o.ask("GET /health HTTP/1.1\r\nHost: a\r\n\r\n") // fixture 에는 health 단계가 없어 서비스로 간다
+		_, _, _ = o.ask("GET /health HTTP/1.1\r\nHost: a\r\n\r\n") // fixture 에는 health 단계가 없다
 		synctest.Wait()
 		for _, span := range o.spans.GetSpans() {
 			if span.SpanKind.String() == "server" {
@@ -470,13 +464,13 @@ func TestStatusChecksHaveNoSpan(t *testing.T) {
 	})
 }
 
-// 재시도해도 첫 인스턴스를 고른 때부터 응답 헤더가 올 때까지다. 연결 제한 2초와 서비스의 1초를 더한다.
+// 연결 제한 2초와 서비스의 1초를 더한다.
 func TestUpstreamDuration(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := observe(t, blackhole, service(t, func(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(time.Second)
 			begin(w)
-			time.Sleep(time.Minute / 2) // 본문을 보내는 시간은 넣지 않는다
+			time.Sleep(time.Minute / 2)
 		}))
 		for range 2 {
 			_, _, _ = o.ask(get)
@@ -485,7 +479,6 @@ func TestUpstreamDuration(t *testing.T) {
 	})
 }
 
-// 강제로 닫은 요청도 프로세스가 끝나기 전에 기록된다.
 func TestRequestsCutByShutdownAreRecorded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := observe(t, service(t, hang))
@@ -504,13 +497,12 @@ func TestRequestsCutByShutdownAreRecorded(t *testing.T) {
 	})
 }
 
-// 응답을 시작한 뒤에 클라이언트의 본문이 깨지거나 300초를 넘기면 서비스 장애가 아니다. 서비스의 응답이 깨지면 장애다.
 func TestFaultAfterResponseStarted(t *testing.T) {
 	early := func(w http.ResponseWriter, r *http.Request) {
 		_ = http.NewResponseController(w).EnableFullDuplex()
 		begin(w)
 		go func() { _, _ = io.Copy(io.Discard, r.Body) }()
-		for r.Context().Err() == nil { // 계속 보내서 60초 제한이 300초 제한보다 먼저 오지 않게 한다
+		for r.Context().Err() == nil { // 60초 제한이 먼저 오지 않게 한다
 			_, _ = io.WriteString(w, "x")
 			_ = http.NewResponseController(w).Flush()
 			time.Sleep(time.Second)
@@ -566,7 +558,6 @@ func TestFaultAfterResponseStarted(t *testing.T) {
 	}
 }
 
-// 서비스의 101 은 클라이언트에 502 가 된다. 장애 로그도 502 여야 한다.
 func TestSwitchingProtocolsIsLoggedAs502(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := observe(t, service(t, func(w http.ResponseWriter, _ *http.Request) {
