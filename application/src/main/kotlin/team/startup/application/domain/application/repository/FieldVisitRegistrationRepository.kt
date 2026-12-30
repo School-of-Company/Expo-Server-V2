@@ -141,15 +141,18 @@ class FieldVisitRegistrationRepository(
     fun findByParticipants(
         expoId: UUID,
         participantIds: Collection<Long>,
-    ): List<FieldVisitRegistration> =
-        participantIds.distinct().sorted().flatMap { participantId ->
-            jdbc.query(
-                "SELECT * FROM tb_field_visit_registration WHERE expo_id = ? AND participant_id = ? ORDER BY visit_date, id",
-                row,
-                expoId,
-                participantId,
-            )
-        }
+    ): List<FieldVisitRegistration> {
+        if (participantIds.isEmpty()) return emptyList()
+        return jdbc.query(
+            "SELECT * FROM tb_field_visit_registration WHERE expo_id=? AND participant_id=ANY(?) " +
+                "ORDER BY participant_id, visit_date, id",
+            PreparedStatementSetter { ps ->
+                ps.setObject(1, expoId)
+                ps.setArray(2, ps.connection.createArrayOf("bigint", participantIds.toTypedArray()))
+            },
+            row,
+        )
+    }
 
     fun preregistered(
         expoId: UUID,
