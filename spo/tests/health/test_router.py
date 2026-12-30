@@ -44,8 +44,24 @@ def test_errors_use_status_message_body():
     with client() as c:
         response = c.get("/spo/unknown")
         assert response.status_code == 404
-        assert response.json() == {"status": 404, "message": "Not Found"}
+        assert response.json() == {"status": 404, "message": "요청을 처리할 수 없습니다."}
         response = c.post("/actuator/health/liveness")
         assert response.status_code == 405
-        assert response.json() == {"status": 405, "message": "Method Not Allowed"}
+        assert response.json() == {"status": 405, "message": "요청을 처리할 수 없습니다."}
         assert response.headers["allow"] == "GET, HEAD"
+
+
+def test_validation_and_unexpected_errors_keep_spring_messages():
+    app = create_app(Settings())
+
+    @app.get("/spo/items/{item_id}")
+    async def item(item_id: int) -> int:
+        return item_id
+
+    @app.get("/spo/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    with TestClient(app, raise_server_exceptions=False) as c:
+        assert c.get("/spo/items/abc").json() == {"status": 400, "message": "잘못된 요청입니다."}
+        assert c.get("/spo/boom").json() == {"status": 500, "message": "서버 오류가 발생했습니다."}
