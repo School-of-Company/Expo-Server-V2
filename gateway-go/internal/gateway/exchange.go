@@ -28,6 +28,7 @@ const (
 
 var (
 	errUpstreamTimeout = errors.New("idle timeout")
+	errClientStalled   = errors.New("client stopped reading")
 	errRequestTimeout  = errors.New("request timeout")
 	errUpstreamClosed  = errors.New("upstream connection closed")
 )
@@ -55,6 +56,7 @@ type exchange struct {
 	sent       bool // 서비스에 한 바이트라도 보냈을 수 있다
 	answered   bool // 서비스에서 한 바이트라도 받았다
 	responding bool // 클라이언트에 응답을 시작했다
+	reading    bool // 서비스의 응답 본문을 기다린다. 응답을 시작한 뒤 거짓이면 클라이언트에 쓰는 중이다
 	done       bool
 }
 
@@ -133,7 +135,18 @@ func (x *exchange) checkIdle() {
 		x.idle.Reset(rest)
 		return
 	}
+	if x.responding && !x.reading {
+		x.cancel(errClientStalled)
+		return
+	}
 	x.cancel(errUpstreamTimeout)
+}
+
+// wait 는 서비스의 응답 본문을 기다리기 시작하거나 끝낼 때 부른다. 클라이언트에 쓰느라 보낸 시간을 서비스가 멈춘 시간에 더하지 않는다.
+func (x *exchange) wait(reading bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.reading, x.lastActive = reading, time.Now()
 }
 
 // startResponse 는 응답 헤더를 받은 뒤, 클라이언트에 쓰기 전에 부른다.
@@ -297,7 +310,9 @@ type upstreamBody struct {
 }
 
 func (b *upstreamBody) Read(p []byte) (int, error) {
+	b.x.wait(true)
 	n, err := b.ReadCloser.Read(p)
+	b.x.wait(false)
 	if err == io.EOF {
 		b.x.endUpstream()
 	} else if err != nil {
@@ -418,10 +433,13 @@ func connectFailure(err error) string {
 	return ""
 }
 
-// failure 는 응답을 시작한 뒤 서비스 때문에 끊긴 이유다. 클라이언트가 떠난 것이면 nil 이다.
+// failure 는 응답을 시작한 뒤 서비스 때문에 끊긴 이유다. 클라이언트가 떠났거나 응답을 받아 가지 않은 것이면 nil 이다.
 func (x *exchange) failure(r *http.Request) error {
-	if cause := context.Cause(x.ctx); cause == errUpstreamTimeout {
+	switch cause := context.Cause(x.ctx); cause {
+	case errUpstreamTimeout:
 		return cause
+	case errClientStalled:
+		return nil
 	}
 	if r.Context().Err() != nil {
 		return nil

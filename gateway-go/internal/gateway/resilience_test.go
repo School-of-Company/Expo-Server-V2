@@ -291,6 +291,9 @@ func TestClientThatStopsReadingIsClosed(t *testing.T) {
 		}
 		_, _ = reader.ReadByte()
 		time.Sleep(upstreamTimeout + time.Second)
+		if f.log.String() != "" {
+			t.Errorf("클라이언트가 멈춘 것을 서비스 장애로 남겼다: %s", f.log)
+		}
 		f.wantFree()
 	})
 }
@@ -341,6 +344,30 @@ func TestNextResponseOnConnectionIsNotCut(t *testing.T) {
 		for range 2 {
 			_, _ = io.WriteString(conn, get)
 			f.want("이어진 요청", 200, strings.Repeat("x", events))(read(reader))
+		}
+	})
+}
+
+// 클라이언트가 멈춘 시간을 서비스가 멈춘 시간에 더하지 않는다.
+func TestClientPauseDoesNotCountAgainstUpstream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, service(t, func(w http.ResponseWriter, r *http.Request) {
+			begin(w)
+			_, _ = w.Write(make([]byte, 3000))
+			_ = http.NewResponseController(w).Flush()
+			time.Sleep(upstreamTimeout + 20*time.Second)
+			_, _ = io.WriteString(w, "end")
+		}))
+		conn, reader := f.dial()
+		_, _ = io.WriteString(conn, get)
+		res, err := http.ReadResponse(reader, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = res.Body.Read(make([]byte, 1))
+		time.Sleep(upstreamTimeout - 10*time.Second)
+		if body, err := io.ReadAll(res.Body); len(body) != 3003 || err != nil {
+			t.Errorf("%d바이트, %v", len(body), err)
 		}
 	})
 }
@@ -747,6 +774,9 @@ func TestClientThatNeitherSendsNorReadsIsClosed(t *testing.T) {
 				}
 				_, _ = reader.ReadByte()
 				time.Sleep(tc.limit + time.Second)
+				if f.log.String() != "" {
+					t.Errorf("클라이언트가 멈춘 것을 서비스 장애로 남겼다: %s", f.log)
+				}
 				f.wantFree()
 			})
 		})
