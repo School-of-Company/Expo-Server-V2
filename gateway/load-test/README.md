@@ -100,4 +100,5 @@ node load-test/run.mjs down --target ssh     # 정리
 | `stub-config-server.mjs` | Gateway가 부팅 때 호출하는 `GET /configs/gateway/:profile` 대역 |
 | `stub-eureka.mjs` | 로컬 모드 전용 Eureka 대역 |
 | `docker-compose.yml`, `docker-compose.staging.yml` | 환경 정의, 스테이징 CPU 격리 |
+| `blue-green-bench.mjs`, `docker-compose.blue-green.yml` | [`deploy/`](../deploy)의 무중단 배포 중 실패 응답 수 측정 (로컬 Docker 전용) |
 | `Dockerfile` | Gateway와 스텁을 한 이미지로 빌드 |

@@ -2,12 +2,16 @@
 // Same arrival settings as scenario.js; gracefulStop is long enough that a
 // request hanging until k6's 60s timeout is still counted instead of cut off.
 // Per-request timing comes from `--out json`, the totals from handleSummary.
+import exec from 'k6/execution';
 import http from 'k6/http';
 import { Counter, Trend } from 'k6/metrics';
 
 const RATE = Number(__ENV.RATE || 200);
 const DURATION_S = Number(__ENV.DURATION_S || 80);
 const OUT = __ENV.OUT || 'summary';
+// Every Nth request is a write, each method in turn (0: GET only). blue-green-bench.mjs uses 5.
+const WRITE_EVERY = Number(__ENV.WRITE_EVERY || 0);
+const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 const measured = new Trend('measured_duration', true);
 const STATUSES = [0, 200, 499, 502, 503, 504];
@@ -30,11 +34,14 @@ export const options = {
   summaryTrendStats: ['avg', 'med', 'p(99)', 'max'],
 };
 
-let seq = 0;
 export default function () {
-  const res = http.get(`${__ENV.TARGET_URL}/svc-a/item/${seq++ % 1000}`, {
-    headers: { Authorization: `Bearer ${__ENV.TOKEN}` },
-  });
+  const seq = exec.scenario.iterationInTest;
+  const url = `${__ENV.TARGET_URL}/svc-a/item/${seq % 1000}`;
+  const params = { headers: { Authorization: `Bearer ${__ENV.TOKEN}` } };
+  const write = WRITE_EVERY > 0 && seq % WRITE_EVERY === 0;
+  const res = write
+    ? http.request(WRITES[(seq / WRITE_EVERY) % WRITES.length], url, '{}', params)
+    : http.get(url, params);
   measured.add(res.timings.duration, { st: String(res.status) });
   (byStatus[res.status] || otherStatus).add(1);
 }

@@ -31,10 +31,28 @@ const hostName = env('HOST_NAME');
 const latencyMs = Number(env('LATENCY_MS', '20'));
 const jitterMs = Number(env('JITTER_MS', '10'));
 
+let silentRequests = 0;
+
 @Controller()
 class EchoController {
   @All('/{*splat}')
   async echo(@Req() req: Request, @Res() res: Response): Promise<void> {
+    if (req.path.endsWith('/events')) {
+      // Same headers as the real SSE endpoints; one event per second.
+      res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' });
+      const timer = setInterval(() => res.write('data: tick\n\n'), 1000);
+      res.on('close', () => clearInterval(timer));
+      res.write('data: tick\n\n');
+      return;
+    }
+    if (req.path.endsWith('/silent')) {
+      silentRequests++; // never answered
+      return;
+    }
+    if (req.path.endsWith('/silent-seen')) {
+      res.json({ silentRequests, gateway: req.socket.remoteAddress });
+      return;
+    }
     await new Promise((resolve) =>
       setTimeout(resolve, latencyMs + Math.random() * jitterMs),
     );

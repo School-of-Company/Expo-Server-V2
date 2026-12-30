@@ -30,4 +30,5 @@ npm run test:e2e  # e2e 테스트
 
 ## 참고
 
+- 무중단 배포는 [`deploy/`](deploy)에 있습니다.
 - 부하 테스트는 [`load-test/`](load-test)에 있습니다.
