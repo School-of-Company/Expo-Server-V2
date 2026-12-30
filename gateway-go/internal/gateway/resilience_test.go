@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -91,6 +92,7 @@ func service(t *testing.T, handle http.HandlerFunc) host {
 
 type fixture struct {
 	t        *testing.T
+	hosts    int
 	listener *pipeListener
 	server   *http.Server
 	balancer *upstream.Balancer
@@ -115,7 +117,7 @@ func newFixture(t *testing.T, hosts ...host) *fixture {
 	proxy := newProxy()
 	transport := proxy.Transport.(*http.Transport)
 	transport.DialContext = trackDial(func(ctx context.Context, _, addr string) (net.Conn, error) { return byAddr[addr](ctx) })
-	f := &fixture{t: t, listener: newPipeListener(), balancer: balancer, log: log, stop: make(chan struct{}), stopped: make(chan struct{})}
+	f := &fixture{t: t, hosts: len(hosts), listener: newPipeListener(), balancer: balancer, log: log, stop: make(chan struct{}), stopped: make(chan struct{})}
 	f.server = NewServer(enter(map[string]string{"/": app}, ready(forward(balancer, proxy, logger))), logger)
 	go func() { _ = Serve(f.server, f.listener, f.stop, logger); close(f.stopped) }()
 	t.Cleanup(func() { f.server.Close(); transport.CloseIdleConnections(); time.Sleep(settle) })
@@ -163,6 +165,9 @@ func (f *fixture) want(name string, status int, body string) func(int, string, e
 func (f *fixture) wantFree() {
 	f.t.Helper()
 	synctest.Wait()
+	for i := range f.hosts { // 격리된 인스턴스의 자리도 센다
+		f.balancer.Connected(app, fmt.Sprintf("10.0.0.%d:%d", i+1, i+1))
+	}
 	target, err := f.balancer.Pick(f.t.Context(), app)
 	if err != nil {
 		f.t.Fatal(err)
@@ -287,6 +292,34 @@ func TestClientThatStopsReadingIsClosed(t *testing.T) {
 		_, _ = reader.ReadByte()
 		time.Sleep(upstreamTimeout + time.Second)
 		f.wantFree()
+	})
+}
+
+// 격리가 끝난 뒤 본문 있는 요청이 죽은 인스턴스로 몰리지 않는다.
+func TestQuarantineEndDoesNotFailManyRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dials := 0
+		f := newFixture(t, func(ctx context.Context) (net.Conn, error) { dials++; return blackhole(ctx) }, service(t, ok))
+		f.want("격리 시작", 200, "ok")(f.ask(get))
+		time.Sleep(11 * time.Second)
+		dials = 0
+		var mu sync.Mutex
+		failed := 0
+		var wg sync.WaitGroup
+		for range 100 {
+			wg.Go(func() {
+				if status, _, _ := f.ask(post); status != 200 {
+					mu.Lock()
+					failed++
+					mu.Unlock()
+				}
+			})
+			time.Sleep(10 * time.Millisecond)
+		}
+		wg.Wait()
+		if failed != 1 || dials != 1 {
+			t.Errorf("%d개 실패, 연결 시도 %d번, want 1과 1", failed, dials)
+		}
 	})
 }
 

@@ -89,7 +89,7 @@ func deliver(balancer *upstream.Balancer, proxy http.Handler, x *exchange, w htt
 	}
 	for retried := false; ; retried = true {
 		view.Target = target
-		x.hold(func() { balancer.Release(target) })
+		x.hold(func() { balancer.Connected(view.App, target) }, func() { balancer.Release(target) })
 		if err = x.send(proxy, w, r); err == nil {
 			return nil
 		}

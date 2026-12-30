@@ -28,8 +28,10 @@ const (
 	maxLoggedRejections = 1000
 
 	// quarantineTime 동안 연결에 실패한 인스턴스를 고르지 않는다. 죽은 인스턴스가 Eureka 에서 사라지는 데는 몇 분이 걸린다.
-	// 그 뒤의 첫 요청이 살아났는지 확인하는 셈이다.
 	quarantineTime = 10 * time.Second
+	// probeTime 은 격리가 끝난 인스턴스에 한 요청만 보내고 결과를 기다리는 시간이다. 연결 제한 시간(2초)보다 길어야 한다. 그동안
+	// 다른 요청도 보내면 아직 죽은 인스턴스에서 함께 실패한다.
+	probeTime = 3 * time.Second
 
 	// MaxInFlight 는 인스턴스 하나에 동시에 보내는 요청의 상한이다. 연결 수의 한도와 같아서 연결을 기다리는 요청이 없다.
 	// 넘는 요청은 기다리지 않고 바로 실패한다. 느린 서비스 하나가 요청을 쌓아 게이트웨이 전체를 느리게 하지 않게 한다.
@@ -74,7 +76,7 @@ type appState struct {
 	staleLogged bool
 	running     *lookup
 	cursor      uint64
-	quarantine  map[string]time.Time // "ip:port" 마다 격리가 끝나는 시각
+	quarantine  map[string]time.Time // "ip:port" 마다 다음 요청을 보내도 되는 시각. 연결에 성공해야 지운다
 	busyLogged  time.Time
 }
 
@@ -114,11 +116,18 @@ func (b *Balancer) Release(target string) {
 func (b *Balancer) ConnectFailed(app, target, reason string) {
 	b.mu.Lock()
 	state := b.state(app)
-	if !time.Now().Before(state.quarantine[target]) {
+	if time.Until(state.quarantine[target]) <= probeTime { // 새로 격리하거나 확인이 실패했을 때만 남긴다
 		b.warnings = append(b.warnings, fmt.Sprintf("Excluding %s instance %s for %v: connection %s", app, target, quarantineTime, reason))
 	}
 	state.quarantine[target] = time.Now().Add(quarantineTime)
 	b.unlock()
+}
+
+// Connected 는 target 에 연결했다고 알린다. 격리돼 있었으면 푼다.
+func (b *Balancer) Connected(app, target string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.state(app).quarantine, target)
 }
 
 // unlock 은 잠금을 푼 뒤 쌓인 로그를 남긴다.
@@ -153,6 +162,9 @@ func (b *Balancer) pick(ctx context.Context, app, failed string) (string, error)
 	if len(targets) == 0 {
 		return "", fmt.Errorf("%w for %s", ErrNoHealthyInstance, app)
 	}
+	maps.DeleteFunc(state.quarantine, func(target string, until time.Time) bool {
+		return !time.Now().Before(until) && !slices.Contains(targets, target) // Eureka 에서 사라졌다
+	})
 	targets = slices.DeleteFunc(state.reachable(targets), func(target string) bool { return target == failed })
 	if len(targets) == 0 {
 		return "", ErrNoOther
@@ -163,6 +175,9 @@ func (b *Balancer) pick(ctx context.Context, app, failed string) (string, error)
 		target := targets[(start+i)%uint64(len(targets))]
 		if b.inFlight[target] < MaxInFlight {
 			b.inFlight[target]++
+			if until, ok := state.quarantine[target]; ok && !time.Now().Before(until) {
+				state.quarantine[target] = time.Now().Add(probeTime) // 이 요청이 살아났는지 확인한다
+			}
 			return target, nil
 		}
 	}
@@ -175,10 +190,9 @@ func (b *Balancer) pick(ctx context.Context, app, failed string) (string, error)
 
 // reachable 은 격리된 인스턴스를 뺀다. 모두 격리됐으면 모두 돌려준다. 잠깐의 장애가 격리 시간 내내 실패로 이어지지 않게 한다.
 func (s *appState) reachable(targets []string) []string {
-	maps.DeleteFunc(s.quarantine, func(_ string, until time.Time) bool { return !time.Now().Before(until) })
 	var reachable []string
 	for _, target := range targets {
-		if _, out := s.quarantine[target]; !out {
+		if !time.Now().Before(s.quarantine[target]) {
 			reachable = append(reachable, target)
 		}
 	}

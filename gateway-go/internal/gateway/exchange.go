@@ -45,6 +45,8 @@ type exchange struct {
 	err     error // 응답 헤더를 받기 전의 실패
 	bodyErr error // 응답 본문을 읽다 난 실패
 	body    *clientBody
+	// connected 는 서비스와의 연결을 얻으면 불린다.
+	connected func()
 
 	mu         sync.Mutex
 	release    func()      // 잡은 자리를 돌려준다. 없으면 nil
@@ -67,6 +69,7 @@ func newExchange(w http.ResponseWriter, r *http.Request) *exchange {
 			if conn, ok := info.Conn.(*upstreamConn); ok {
 				conn.owner.Store(x)
 				x.body.start(x)
+				x.connected()
 			}
 		},
 	})
@@ -92,8 +95,9 @@ func (x *exchange) send(proxy http.Handler, w http.ResponseWriter, r *http.Reque
 	return x.err
 }
 
-// hold 는 자리를 맡는다. free 는 서비스와의 일이 끝나는 때 한 번만 불린다.
-func (x *exchange) hold(release func()) {
+// hold 는 자리를 맡는다. release 는 서비스와의 일이 끝나는 때 한 번만 불린다.
+func (x *exchange) hold(connected, release func()) {
+	x.connected = connected
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.release = release

@@ -43,6 +43,41 @@ func TestQuarantineSkipsFailedInstance(t *testing.T) {
 	})
 }
 
+// 격리가 끝나도 연결을 확인하기 전에는 한 요청만 보낸다. 모두 보내면 죽은 인스턴스가 사라질 때까지 되풀이해 실패한다.
+func TestOneRequestProbesAfterQuarantine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, lb, log := setup(t, a, b)
+		probes := func() int { return fill(t, lb, "app", 20)[hostA] }
+		lb.ConnectFailed("app", hostA, "timeout")
+		for range 2 {
+			time.Sleep(quarantineTime)
+			if got := probes(); got != 1 {
+				t.Errorf("격리가 끝난 뒤 %d개를 보냈다, want 1개", got)
+			}
+			time.Sleep(2 * time.Second) // 연결 제한 시간
+			lb.ConnectFailed("app", hostA, "timeout")
+			if got := probes(); got != 0 {
+				t.Errorf("다시 격리한 뒤 %d개를 보냈다", got)
+			}
+		}
+		if got := strings.Count(log.String(), "Excluding"); got != 3 {
+			t.Errorf("격리 로그 %d줄, want 격리마다 1줄", got)
+		}
+
+		// 확인하던 요청이 결과 없이 끝나면(떠난 클라이언트) 다음 요청 하나가 이어받는다.
+		time.Sleep(quarantineTime)
+		probes()
+		time.Sleep(probeTime)
+		if got := probes(); got != 1 {
+			t.Errorf("이어받은 요청 %d개, want 1개", got)
+		}
+		lb.Connected("app", hostA)
+		if got := probes(); got != 10 {
+			t.Errorf("살아난 뒤 20개 중 %d개를 보냈다, want 10개", got)
+		}
+	})
+}
+
 func TestQuarantineFailsOpen(t *testing.T) {
 	_, lb, _ := setup(t, a, b)
 	lb.ConnectFailed("app", hostA, "timeout")
