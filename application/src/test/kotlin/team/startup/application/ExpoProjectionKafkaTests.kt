@@ -182,8 +182,9 @@ class ExpoProjectionKafkaTests {
         @Container @ServiceConnection @JvmStatic
         val postgres = PostgreSQLContainer("postgres:17-alpine")
 
+        // Text file busy 레이스로 시작이 실패할 수 있다: testcontainers-java#11682
         @Container @JvmStatic
-        val kafka = KafkaContainer("apache/kafka:3.9.1")
+        val kafka = KafkaContainer("apache/kafka:3.9.1").withStartupAttempts(3)
 
         @BeforeAll @JvmStatic
         fun topics() {
