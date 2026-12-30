@@ -5,7 +5,8 @@ SERVICE_NAME = "expo-spo-server"
 
 class Settings(BaseSettings):
     # 환경 변수가 우선이고, .env는 로컬 실행에서만 읽는다(없어도 된다). 빈 값은 기본값을 쓴다
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+    # 기동 실패 로그에 설정값(비밀값 포함)이 찍히지 않게 검증 오류에서 입력값을 뺀다
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True, hide_input_in_errors=True)
 
     server_address: str = "127.0.0.1"
     server_port: int = 8085
