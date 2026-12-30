@@ -48,3 +48,4 @@ def test_errors_use_status_message_body():
         response = c.post("/actuator/health/liveness")
         assert response.status_code == 405
         assert response.json() == {"status": 405, "message": "Method Not Allowed"}
+        assert response.headers["allow"] == "GET, HEAD"
