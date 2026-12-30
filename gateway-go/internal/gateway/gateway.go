@@ -10,6 +10,7 @@ import (
 
 	"gateway-go/internal/auth"
 	"gateway-go/internal/config"
+	"gateway-go/internal/redact"
 	"gateway-go/internal/request"
 	"gateway-go/internal/respond"
 	"gateway-go/internal/upstream"
@@ -44,7 +45,7 @@ func NewServer(handler http.Handler, log *slog.Logger) *http.Server {
 		MaxHeaderBytes: 12 << 10,
 		// "OPTIONS *" 도 다른 요청처럼 처리한다.
 		DisableGeneralOptionsHandler: true,
-		ErrorLog:                     slog.NewLogLogger(log.With("module", "Server").Handler(), slog.LevelWarn),
+		ErrorLog:                     redact.Logger(log.With("module", "Server")),
 	}
 }
 

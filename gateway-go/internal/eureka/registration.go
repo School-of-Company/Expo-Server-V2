@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gateway-go/internal/redact"
 )
 
 // AppName 은 게이트웨이 자신의 Eureka 앱 이름이다. 설정으로 바꾸지 않는다.
@@ -92,12 +94,12 @@ func (r *Registration) heartbeat(ctx context.Context) {
 		if err == nil && !known {
 			r.log.Warn("Eureka heartbeat returned 404 (instance not found); re-registering")
 			if err = r.register(ctx); err != nil && ctx.Err() == nil {
-				r.log.Error("Eureka re-registration after 404 failed", "error", err.Error())
+				r.log.Error("Eureka re-registration after 404 failed: " + err.Error())
 			}
 			continue
 		}
 		if err != nil && ctx.Err() == nil {
-			r.log.Warn("Eureka heartbeat failed", "error", err.Error())
+			r.log.Warn("Eureka heartbeat failed: " + err.Error())
 		}
 	}
 }
@@ -163,7 +165,7 @@ func (r *Registration) deregister(when string) {
 				err = statusError("deregister", status)
 			}
 			if err != nil {
-				r.log.Warn("Eureka deregister failed "+when, "error", err.Error())
+				r.log.Warn("Eureka deregister failed " + when + ": " + err.Error())
 			}
 		})
 	}
@@ -189,7 +191,7 @@ func (c *Client) call(ctx context.Context, s server, method, path string, body [
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("Could not reach Eureka at %s: %w", s.base, redact.Error(err))
 	}
 	res.Body.Close()
 	return res.StatusCode, nil

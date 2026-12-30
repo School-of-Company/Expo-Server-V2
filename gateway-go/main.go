@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	stdlog "log"
 	"log/slog"
 	"maps"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"gateway-go/internal/gateway"
 	"gateway-go/internal/logging"
 	"gateway-go/internal/metrics"
+	"gateway-go/internal/redact"
 	"gateway-go/internal/tracing"
 	"gateway-go/internal/upstream"
 )
@@ -35,7 +37,7 @@ func main() {
 	log := setupLogger(os.Stdout)
 	defer func() {
 		if reason := recover(); reason != nil {
-			log.Error("Gateway panicked", "module", "Bootstrap", "error", fmt.Sprint(reason), "stack_trace", string(debug.Stack()))
+			log.Error(fmt.Sprintf("Gateway panicked: %v", reason), "module", "Bootstrap", "stack_trace", string(debug.Stack()))
 			os.Exit(2)
 		}
 	}()
@@ -44,7 +46,7 @@ func main() {
 		die(signalled.signal)
 	}
 	if err != nil {
-		log.Error("Gateway stopped", "module", "Bootstrap", "error", err.Error())
+		log.Error("Gateway stopped: "+err.Error(), "module", "Bootstrap")
 		os.Exit(1)
 	}
 }
@@ -164,9 +166,10 @@ func setupLogger(out io.Writer) *slog.Logger {
 		}
 	}
 	log := logging.New(out, env.Level)
-	slog.SetDefault(log) // 표준 log 패키지도 이 형식으로 쓴다. net/http 의 Transport 가 표준 log 를 쓴다
+	slog.SetDefault(log)
+	stdlog.SetOutput(redact.Logger(log).Writer()) // net/http 의 Transport 가 표준 log 를 쓴다
 	if mirrorErr != nil {
-		log.Warn("Log file is not available; writing to stdout only", "module", "Bootstrap", "error", mirrorErr.Error())
+		log.Warn("Log file is not available; writing to stdout only: "+mirrorErr.Error(), "module", "Bootstrap")
 	}
 	return log
 }

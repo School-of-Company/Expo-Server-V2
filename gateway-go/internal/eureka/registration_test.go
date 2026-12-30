@@ -1,11 +1,14 @@
 package eureka
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"reflect"
 	"slices"
@@ -356,4 +359,46 @@ func TestPrometheusMetadata(t *testing.T) {
 			t.Errorf("본문 %s", server.bodies[0])
 		}
 	})
+}
+
+// 운영 화면은 message 만 보여 준다. 이유가 거기에 있어야 하고, 비밀번호나 서버가 보낸 내용은 없어야 한다.
+func TestFailureReasonIsInMessage(t *testing.T) {
+	garbage, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer garbage.Close()
+	go func() {
+		for {
+			conn, err := garbage.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = http.ReadRequest(bufio.NewReader(conn))
+			_, _ = io.WriteString(conn, "SECRET answer\r\n\r\n")
+			conn.Close()
+		}
+	}()
+	base := garbage.Addr().String() + "/eureka"
+	c, err := New([]string{"http://user:SECRET@" + base}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fails := func(reason string) {
+		t.Helper()
+		var log strings.Builder
+		r := c.Registration(Self{HostName: "gw-1", IPAddr: "10.0.0.9", Port: 3000}, time.Second, time.Second, slog.New(slog.NewJSONHandler(&log, nil)))
+		r.deregister("during shutdown")
+		var line struct{ Msg string }
+		_ = json.Unmarshal([]byte(log.String()), &line)
+		_, err := c.Instances(t.Context(), "app")
+		for _, got := range []string{strings.TrimPrefix(line.Msg, "Eureka deregister failed during shutdown: "), fmt.Sprint(err)} {
+			if !strings.HasPrefix(got, "Could not reach Eureka at http://"+base+": ") || !strings.Contains(got, reason) || strings.Contains(got, "SECRET") {
+				t.Errorf("%q, want %q", got, reason)
+			}
+		}
+	}
+	fails("malformed HTTP")
+	garbage.Close()
+	fails("connection refused")
 }
