@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -275,9 +276,48 @@ func TestSeveralServers(t *testing.T) {
 		synctest.Wait()
 		r.Stop()
 		onA := func(call string) string { return strings.Replace(call, "e/eureka", "a", 1) }
-		want(t, server, onA(post), post, put, onA(del), del)
+		calls := server.take()
+		slices.Sort(calls[3:]) // 해제는 동시에 보내 순서가 없다
+		if expected := []string{onA(post), post, put, onA(del), del}; !slices.Equal(calls, expected) {
+			t.Errorf("Eureka 호출 %q\nwant %q", calls, expected)
+		}
 		if !strings.Contains(log.String(), "deregister failed") {
 			t.Errorf("해제 실패 로그가 없다: %s", log)
 		}
 	})
+}
+
+// main 은 해제가 끝나기를 기다린다. 서버 수나 설정한 제한 시간만큼 늘어나면 컨테이너가 강제로 끝난다.
+func TestStopTimeIsBounded(t *testing.T) {
+	for name, tc := range map[string]struct{ request, want time.Duration }{
+		"답하지 않는 서버 여러 대": {5 * time.Second, 5 * time.Second},
+		"긴 제한 시간":        {time.Minute, deregisterTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				server, r, log := setup(t, func(call string) int {
+					if strings.HasPrefix(call, "DELETE") {
+						return 0
+					}
+					return 200
+				}, "http://a", "http://b", "http://c")
+				r.client.http.Timeout = tc.request
+				if err := r.Start(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				server.take()
+				start := time.Now()
+				r.Stop()
+				if got := time.Since(start); got != tc.want {
+					t.Errorf("해제에 %v 걸렸다, want %v", got, tc.want)
+				}
+				if got := len(server.take()); got != 3 {
+					t.Errorf("서버 %d대에 해제를 보냈다, want 3대", got)
+				}
+				if got := strings.Count(log.String(), "deregister failed"); got != 3 {
+					t.Errorf("실패 로그 %d줄, want 3줄: %s", got, log)
+				}
+			})
+		})
+	}
 }

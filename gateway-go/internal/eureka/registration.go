@@ -9,11 +9,15 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
 // AppName 은 게이트웨이 자신의 Eureka 앱 이름이다. 설정으로 바꾸지 않는다.
 const AppName = "expo-gateway"
+
+// deregisterTimeout 은 해제 전체의 제한 시간이다. 게이트웨이의 종료 마감(8초)보다 짧아야 종료를 늦추지 않는다.
+const deregisterTimeout = 7 * time.Second
 
 // Self 는 Eureka 에 알릴 이 게이트웨이의 주소다.
 type Self struct {
@@ -53,7 +57,7 @@ func (r *Registration) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop 은 진행 중인 호출을 취소하고 등록을 지운다. 지우지 못하면 로그만 남긴다. 서버마다 최대 제한 시간만큼 걸린다.
+// Stop 은 진행 중인 호출을 취소하고 등록을 지운다. 지우지 못하면 로그만 남긴다. 최대 deregisterTimeout 이 걸린다.
 func (r *Registration) Stop() {
 	r.cancel()
 	<-r.done
@@ -128,17 +132,23 @@ func (r *Registration) renew(ctx context.Context) (known bool, err error) {
 	return known, err
 }
 
-// deregister 는 모든 서버에 한 번씩 보낸다. 한 서버의 답으로는 다른 서버에 등록이 남았는지 알 수 없다.
+// deregister 는 모든 서버에 동시에 한 번씩 보낸다. 한 서버의 답으로는 다른 서버에 등록이 남았는지 알 수 없다.
 func (r *Registration) deregister(when string) {
+	ctx, cancel := context.WithTimeout(context.Background(), deregisterTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
 	for _, s := range r.client.servers {
-		status, err := r.client.call(context.Background(), s, http.MethodDelete, r.path(), nil)
-		if err == nil && status/100 != 2 && status != http.StatusNotFound {
-			err = statusError("deregister", status)
-		}
-		if err != nil {
-			r.log.Warn("Eureka deregister failed "+when, "error", err.Error())
-		}
+		wg.Go(func() {
+			status, err := r.client.call(ctx, s, http.MethodDelete, r.path(), nil)
+			if err == nil && status/100 != 2 && status != http.StatusNotFound {
+				err = statusError("deregister", status)
+			}
+			if err != nil {
+				r.log.Warn("Eureka deregister failed "+when, "error", err.Error())
+			}
+		})
 	}
+	wg.Wait()
 }
 
 func (r *Registration) id() string {
