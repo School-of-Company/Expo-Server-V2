@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>API 문서</title>
+    <!-- 공개 주소가 /expo/ 같은 접두사 아래여도 아래 상대 경로가 맞도록 문서 기준 경로를 현재 주소에서 정한다. -->
+    <script>
+      document.write(
+        '<base href="' + location.pathname.replace(/\/docs\/?$/, '/') + '">',
+      );
+    </script>
+    <link rel="icon" type="image/png" href="docs/assets/favicon-32x32.png" />
+    <link rel="stylesheet" href="docs/assets/swagger-ui.css" />
+  </head>
+  <body>
+    <div id="swagger-ui"></div>
+    <script src="docs/assets/swagger-ui-bundle.js"></script>
+    <script src="docs/assets/swagger-ui-standalone-preset.js"></script>
+    <script src="docs/swagger-initializer.js"></script>
+  </body>
+</html>

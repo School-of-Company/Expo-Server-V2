@@ -221,7 +221,7 @@ func TestGatewayAnswersAreRecorded(t *testing.T) {
 		"GET /health":                      {"", `app="gateway",method="GET",status="200"`},
 		"GET /health/x":                    {"", `app="gateway",method="GET",status="404"`},
 		"HEAD /ready":                      {"", `app="gateway",method="HEAD",status="200"`},
-		"GET /docs/x":                      {"", `app="gateway",method="GET",status="401"`},
+		"GET /docs/x":                      {"", `app="gateway",method="GET",status="404"`},
 		"GET /forms/v3/api-docs":           {"", `app="expo-form-server",method="GET",status="200"`},
 	} {
 		log.take()
