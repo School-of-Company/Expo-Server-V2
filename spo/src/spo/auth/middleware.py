@@ -38,6 +38,10 @@ class AdminAuthMiddleware:
         self.public_key = public_key
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # 처음부터 막고 필요한 경로만 연다. WebSocket 라우트가 생기면 핸드셰이크 검사를 따로 만든다
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope["type"] != "http" or _is_open(scope["method"], scope["path"]):
             await self.app(scope, receive, send)
             return

@@ -1,6 +1,8 @@
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from support import PUBLIC_PEM, bearer, make_token
+from fastapi import WebSocket, WebSocketDisconnect
+from fastapi.testclient import TestClient
+from support import PUBLIC_PEM, bearer, build_app, make_token
 
 UNAUTHORIZED = {"status": 401, "message": "인증이 필요합니다."}
 FORBIDDEN = {"status": 403, "message": "접근 권한이 없습니다."}
@@ -101,3 +103,17 @@ def test_public_key_with_escaped_newlines_is_accepted():
     from spo.auth.jwt import load_public_key
 
     load_public_key(PUBLIC_PEM.replace("\n", "\\n"))
+
+
+def test_websocket_is_rejected_even_with_admin_token():
+    app = build_app()
+
+    @app.websocket("/spo/ws")
+    async def ws(websocket: WebSocket) -> None:
+        await websocket.accept()
+        await websocket.send_text("열림")
+
+    with TestClient(app) as c, pytest.raises(WebSocketDisconnect) as closed:
+        with c.websocket_connect("/spo/ws", headers=bearer(make_token())) as socket:
+            socket.receive_text()
+    assert closed.value.code == 1008
