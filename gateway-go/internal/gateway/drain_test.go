@@ -159,7 +159,7 @@ func TestShutdownDeadlineClosesStreams(t *testing.T) {
 		if status, _, err := read(reader); status != 200 || err == nil {
 			t.Errorf("%d %v, want 끊긴 200", status, err)
 		}
-		f.wantStopped(start, shutdownDeadline)
+		f.wantStopped(start, ShutdownDeadline)
 		if got := strings.Count(f.log.String(), "still open"); got != 1 {
 			t.Errorf("로그: %s", f.log)
 		}

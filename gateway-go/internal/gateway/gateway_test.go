@@ -27,6 +27,7 @@ import (
 
 	"gateway-go/internal/config"
 	"gateway-go/internal/eureka"
+	"gateway-go/internal/metrics"
 	"gateway-go/internal/upstream"
 )
 
@@ -108,6 +109,11 @@ func start(t *testing.T, publicPaths string, lookup upstream.LookupFunc) string 
 
 func startWithLog(t *testing.T, publicPaths string, lookup upstream.LookupFunc, log *slog.Logger) string {
 	t.Helper()
+	return startObserved(t, publicPaths, lookup, log, Telemetry{Metrics: metrics.New()}, nil)
+}
+
+func gatewayConfig(t *testing.T, publicPaths string) *config.Config {
+	t.Helper()
 	der, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	body, _ := json.Marshal(map[string]any{
 		"jwt":         map[string]string{"publicKey": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))},
@@ -122,15 +128,7 @@ func startWithLog(t *testing.T, publicPaths string, lookup upstream.LookupFunc, 
 	if publicPaths == `["/"]` {
 		cfg.Prefixes["/"] = "root"
 	}
-	handler, err := New(cfg, lookup, log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewUnstartedServer(nil)
-	server.Config = NewServer(handler, log)
-	server.Start()
-	t.Cleanup(server.Close)
-	return server.Listener.Addr().String()
+	return cfg
 }
 
 func instances(list ...eureka.Instance) upstream.LookupFunc {
@@ -337,10 +335,13 @@ func TestIdentityHeaders(t *testing.T) {
 		if !reflect.DeepEqual(h.Values("X-User-Id"), tc.id) || !reflect.DeepEqual(h.Values("X-User-Role"), tc.role) {
 			t.Errorf("%s: X-User-Id %q, X-User-Role %q", name, h.Values("X-User-Id"), h.Values("X-User-Role"))
 		}
-		for _, dropped := range []string{"X-Internal-Token", "X-Bff-Token", "Tracestate", "Traceparent"} {
+		for _, dropped := range []string{"X-Internal-Token", "X-Bff-Token", "Tracestate"} {
 			if h.Get(dropped) != "" {
 				t.Errorf("%s: %s 가 전달됐다", name, dropped)
 			}
+		}
+		if got := h.Values("Traceparent"); len(got) != 1 || !traceparent.MatchString(got[0]) { // 게이트웨이가 만든 값만 간다
+			t.Errorf("%s: Traceparent %q", name, got)
 		}
 		if want, ok := strings.CutPrefix(tc.auth, "Authorization: "); ok && h.Get("Authorization") != want {
 			t.Errorf("%s: Authorization 이 바뀌었다", name)
@@ -482,6 +483,7 @@ func TestForwardedHeaders(t *testing.T) {
 	addr := start(t, `["/forms"]`, instances(up.instance()))
 	send(t, addr, req("GET", "/forms"))
 	got := up.take()
+	delete(got[0].header, "Traceparent") // 게이트웨이가 붙인다. observe_test.go 가 확인한다
 	if len(got) != 1 || len(got[0].header) != 0 || got[0].host != up.Listener.Addr().String() {
 		t.Errorf("클라이언트가 보내지 않은 헤더가 붙었거나 Host 가 다르다: %+v", got)
 	}
@@ -495,7 +497,9 @@ func TestForwardedHeaders(t *testing.T) {
 		"X-Forwarded-For": {"1.1.1.1", "2.2.2.2"}, "X-Forwarded-Host": {"h"}, "X-Forwarded-Proto": {"https"}, "Forwarded": {"for=1"}, "Via": {"1.1 a"},
 		"User-Agent": {"u1"}, "Content-Type": {"a/b"}, "Accept-Encoding": {"br"}, "Cookie": {"a=1", "b=2"}, "Authorization": {"Bearer one"},
 	}
-	if got := up.take(); len(got) != 1 || !reflect.DeepEqual(got[0].header, want) {
+	got = up.take()
+	delete(got[0].header, "Traceparent")
+	if len(got) != 1 || !reflect.DeepEqual(got[0].header, want) {
 		t.Errorf("서비스가 받은 헤더 %+v\nwant %v", got, want)
 	}
 }

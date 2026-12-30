@@ -10,11 +10,13 @@ import (
 )
 
 const (
-	// shutdownDeadline 은 종료 신호부터 남은 연결(SSE 등)을 강제로 닫을 때까지다. 컨테이너의 종료 대기 시간(Docker 기본 10초)보다 짧아야 한다.
-	shutdownDeadline = 8 * time.Second
+	// ShutdownDeadline 은 종료 신호부터 남은 연결(SSE 등)을 강제로 닫을 때까지다. 컨테이너의 종료 대기 시간(Docker 기본 10초)보다 짧아야 한다.
+	ShutdownDeadline = 8 * time.Second
 	// drainKeepAlive 는 종료 중에 요청이 없는 연결을 닫기 전에 기다리는 시간이다. 신호와 엇갈려 오는 요청과, keep-alive 를 약속받은
 	// 클라이언트가 응답 직후 보내는 요청을 처리하려고 0 으로 두지 않는다.
 	drainKeepAlive = 100 * time.Millisecond
+	// drainRecord 는 강제로 닫은 요청이 기록을 남길 시간이다. 기다리지 않으면 로그가 빠진 채 프로세스가 끝난다.
+	drainRecord = 500 * time.Millisecond
 )
 
 type drainKey struct{}
@@ -28,7 +30,7 @@ type drain struct {
 	empty   chan struct{}            // 종료 중에 연결이 모두 닫히면 닫힌다
 }
 
-// Serve 는 stop 이 닫힐 때까지 요청을 받고, 닫히면 새 연결을 거부한 뒤 진행 중인 요청을 끝내고 돌아온다. 최대 shutdownDeadline 이 걸린다.
+// Serve 는 stop 이 닫힐 때까지 요청을 받고, 닫히면 새 연결을 거부한 뒤 진행 중인 요청을 끝내고 돌아온다. 최대 ShutdownDeadline 이 걸린다.
 // stop 전에 서버가 멈추면 그 오류를 돌려준다.
 func Serve(server *http.Server, listener net.Listener, stop <-chan struct{}, log *slog.Logger) error {
 	d := &drain{waiting: map[net.Conn]*time.Timer{}, empty: make(chan struct{})}
@@ -42,16 +44,21 @@ func Serve(server *http.Server, listener net.Listener, stop <-chan struct{}, log
 		return err
 	case <-stop:
 	}
-	deadline := time.After(shutdownDeadline)
+	deadline := time.After(ShutdownDeadline)
 	_ = listener.Close()
 	<-failed // 이미 받은 연결이 모두 track 에 들어온 뒤에 정리를 시작한다
 	d.begin()
 	select {
 	case <-d.empty:
 	case <-deadline:
-		log.Warn("Connections are still open at the shutdown deadline; closing them", "deadline", shutdownDeadline.String())
+		log.Warn("Connections are still open at the shutdown deadline; closing them", "deadline", ShutdownDeadline.String())
 	}
-	return server.Close()
+	err := server.Close()
+	select {
+	case <-d.empty:
+	case <-time.After(drainRecord):
+	}
+	return err
 }
 
 func (d *drain) begin() {

@@ -15,6 +15,7 @@ import (
 
 	"gateway-go/internal/config"
 	"gateway-go/internal/eureka"
+	"gateway-go/internal/metrics"
 )
 
 const (
@@ -56,9 +57,10 @@ type LookupFunc = func(ctx context.Context, app string) ([]eureka.Instance, erro
 
 // Balancer 는 앱마다 조회 결과를 잠깐 기억하고 라운드 로빈으로 하나를 고른다.
 type Balancer struct {
-	lookup LookupFunc
-	policy config.Upstream
-	log    *slog.Logger
+	lookup  LookupFunc
+	policy  config.Upstream
+	log     *slog.Logger
+	metrics *metrics.Metrics
 
 	// ponytail: 앱 전체에 잠금 하나. 잠근 채 I/O 를 하지 않는다. 경합이 측정되면 앱마다 나눈다.
 	mu       sync.Mutex
@@ -85,8 +87,8 @@ type lookup struct {
 	done      chan struct{}
 }
 
-func NewBalancer(lookup LookupFunc, policy config.Upstream, log *slog.Logger) *Balancer {
-	return &Balancer{lookup: lookup, policy: policy, log: log, apps: map[string]*appState{}, inFlight: map[string]int{}, rejected: map[string]bool{}}
+func NewBalancer(lookup LookupFunc, policy config.Upstream, log *slog.Logger, m *metrics.Metrics) *Balancer {
+	return &Balancer{lookup: lookup, policy: policy, log: log, metrics: m, apps: map[string]*appState{}, inFlight: map[string]int{}, rejected: map[string]bool{}}
 }
 
 // Pick 은 app 의 인스턴스 하나를 "ip:port" 로 돌려주고 자리를 하나 잡는다. 성공하면 요청이 끝난 뒤 Release 를 한 번 불러야 한다.
@@ -99,7 +101,10 @@ func (b *Balancer) Pick(ctx context.Context, app string) (string, error) {
 func (b *Balancer) PickOther(ctx context.Context, app, failed string) (string, error) {
 	b.mu.Lock()
 	target, err := b.pick(ctx, app, failed)
-	b.unlock()
+	b.unlock(ctx)
+	if failed != "" && err == nil {
+		b.metrics.UpstreamRetry(app)
+	}
 	return target, err
 }
 
@@ -112,15 +117,17 @@ func (b *Balancer) Release(target string) {
 	}
 }
 
-// ConnectFailed 는 target 에 연결하지 못했다고 알린다. quarantineTime 동안 app 의 후보에서 뺀다.
-func (b *Balancer) ConnectFailed(app, target, reason string) {
+// ConnectFailed 는 target 에 연결하지 못했다고 알린다. quarantineTime 동안 app 의 후보에서 뺀다. ctx 는 로그에만 쓴다.
+func (b *Balancer) ConnectFailed(ctx context.Context, app, target, reason string) {
+	b.metrics.ConnectFailure(app, reason)
 	b.mu.Lock()
 	state := b.state(app)
 	if time.Until(state.quarantine[target]) <= probeTime { // 새로 격리하거나 확인이 실패했을 때만 남긴다
+		b.metrics.Quarantine(app)
 		b.warnings = append(b.warnings, fmt.Sprintf("Excluding %s instance %s for %v: connection %s", app, target, quarantineTime, reason))
 	}
 	state.quarantine[target] = time.Now().Add(quarantineTime)
-	b.unlock()
+	b.unlock(ctx)
 }
 
 // Connected 는 target 에 연결했다고 알린다. 격리돼 있었으면 푼다.
@@ -131,12 +138,12 @@ func (b *Balancer) Connected(app, target string) {
 }
 
 // unlock 은 잠금을 푼 뒤 쌓인 로그를 남긴다.
-func (b *Balancer) unlock() {
+func (b *Balancer) unlock(ctx context.Context) {
 	warnings := b.warnings
 	b.warnings = nil
 	b.mu.Unlock()
 	for _, warning := range warnings {
-		b.log.Warn(warning)
+		b.log.WarnContext(ctx, warning)
 	}
 }
 
@@ -165,7 +172,12 @@ func (b *Balancer) pick(ctx context.Context, app, failed string) (string, error)
 	maps.DeleteFunc(state.quarantine, func(target string, until time.Time) bool {
 		return !time.Now().Before(until) && !slices.Contains(targets, target) // Eureka 에서 사라졌다
 	})
-	targets = slices.DeleteFunc(state.reachable(targets), func(target string) bool { return target == failed })
+	reachable := state.reachable(targets)
+	b.metrics.QuarantinedInstances(app, len(targets)-len(reachable))
+	if len(reachable) > 0 { // 모두 격리됐으면 모두 쓴다. 잠깐의 장애가 격리 시간 내내 실패로 이어지지 않게 한다
+		targets = reachable
+	}
+	targets = slices.DeleteFunc(targets, func(target string) bool { return target == failed })
 	if len(targets) == 0 {
 		return "", ErrNoOther
 	}
@@ -188,16 +200,13 @@ func (b *Balancer) pick(ctx context.Context, app, failed string) (string, error)
 	return "", fmt.Errorf("%w for %s", ErrBusy, app)
 }
 
-// reachable 은 격리된 인스턴스를 뺀다. 모두 격리됐으면 모두 돌려준다. 잠깐의 장애가 격리 시간 내내 실패로 이어지지 않게 한다.
+// reachable 은 격리되지 않은 인스턴스만 돌려준다.
 func (s *appState) reachable(targets []string) []string {
 	var reachable []string
 	for _, target := range targets {
 		if !time.Now().Before(s.quarantine[target]) {
 			reachable = append(reachable, target)
 		}
-	}
-	if len(reachable) == 0 {
-		return targets
 	}
 	return reachable
 }
@@ -260,6 +269,7 @@ func (b *Balancer) startLookup(app string, state *appState) *lookup {
 	l := &lookup{startedAt: time.Now(), done: make(chan struct{})}
 	go func() {
 		instances, err := b.lookup(context.Background(), app)
+		b.metrics.EurekaLookup(app, time.Since(l.startedAt), err == nil)
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if err != nil {
@@ -274,16 +284,20 @@ func (b *Balancer) startLookup(app string, state *appState) *lookup {
 }
 
 func (b *Balancer) usable(app string, instances []eureka.Instance) []eureka.Instance {
-	usable := make([]eureka.Instance, 0, len(instances))
+	usable, rejected := make([]eureka.Instance, 0, len(instances)), 0
 	for _, instance := range instances {
-		if instance.Status != "UP" || instance.Port == 0 {
+		if !healthy(instance) {
 			continue
 		}
 		if allowed(b.policy, instance) {
 			usable = append(usable, instance)
 		} else {
+			rejected++
 			b.logRejected(app, instance)
 		}
+	}
+	if rejected > 0 {
+		b.metrics.RejectedInstances(app, rejected)
 	}
 	return usable
 }

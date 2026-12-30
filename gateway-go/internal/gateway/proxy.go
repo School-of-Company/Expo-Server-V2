@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -14,6 +13,7 @@ import (
 
 	"gateway-go/internal/request"
 	"gateway-go/internal/respond"
+	"gateway-go/internal/tracing"
 	"gateway-go/internal/upstream"
 )
 
@@ -40,7 +40,7 @@ var (
 )
 
 // forward 는 인스턴스를 골라 요청을 보낸다. 연결하지 못했고 본문이 없는 요청만 다른 인스턴스로 한 번 더 보낸다.
-func forward(balancer *upstream.Balancer, proxy http.Handler, log *slog.Logger) http.Handler {
+func forward(balancer *upstream.Balancer, proxy http.Handler, log *slog.Logger, observer *observer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		view := request.From(r)
 		if view.App == "" || request.Blocked(view.Path) {
@@ -52,6 +52,7 @@ func forward(balancer *upstream.Balancer, proxy http.Handler, log *slog.Logger) 
 			// 떠난 클라이언트의 요청이 전달되고, 사용자가 다시 시도하면 같은 일이 두 번 처리된다.
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
+				view.ClientLeft = clientLeft(err)
 				refuse(w, badBodyStatus(err))
 				return
 			}
@@ -61,11 +62,11 @@ func forward(balancer *upstream.Balancer, proxy http.Handler, log *slog.Logger) 
 		r.Header.Del("Upgrade")
 		r.Header.Del("Expect")
 
-		x, answered := newExchange(w, r), false
+		x, answered := newExchange(w, r, observer), false
 		defer func() {
 			if !answered {
 				if err := x.failure(r); err != nil {
-					log.Error("Upstream response was cut", "app", view.App, "target", view.Target, "error", err.Error())
+					x.logFailure(log, r, 0, err)
 				}
 			}
 			x.finish(answered)
@@ -84,6 +85,7 @@ func deliver(balancer *upstream.Balancer, proxy http.Handler, x *exchange, w htt
 	if err != nil {
 		return err
 	}
+	x.startedAt = time.Now()
 	if r.ContentLength < 0 || r.ContentLength > maxBufferedBody {
 		r.Body = x.stream(r.Body)
 	}
@@ -98,7 +100,7 @@ func deliver(balancer *upstream.Balancer, proxy http.Handler, x *exchange, w htt
 		if reason == "" {
 			return err
 		}
-		balancer.ConnectFailed(view.App, target, reason)
+		balancer.ConnectFailed(x.ctx, view.App, target, reason)
 		if retried || r.ContentLength != 0 {
 			return err
 		}
@@ -116,6 +118,9 @@ func deliver(balancer *upstream.Balancer, proxy http.Handler, x *exchange, w htt
 // fail 은 응답을 시작하지 못한 요청에 답한다. 클라이언트 잘못, 떠난 클라이언트, 서비스 장애를 이 순서로 가린다.
 func (x *exchange) fail(w http.ResponseWriter, r *http.Request, err error, log *slog.Logger) {
 	if status := x.clientFault(r); status != 0 {
+		if status == http.StatusBadRequest {
+			request.From(r).ClientLeft = clientLeft(x.body.err)
+		}
 		refuse(w, status)
 		return
 	}
@@ -130,9 +135,9 @@ func (x *exchange) fail(w http.ResponseWriter, r *http.Request, err error, log *
 	case errors.Is(err, errUpstreamTimeout):
 		status = http.StatusGatewayTimeout
 	}
-	if !errors.Is(err, upstream.ErrBusy) { // 상한에 닿은 것은 요청마다 남기지 않고 Balancer 가 남긴다
-		view := request.From(r)
-		log.Error("Upstream request failed", "app", view.App, "target", view.Target, "status", status, "error", err.Error())
+	// 상한에 닿은 것은 Balancer 가 남긴다. 인스턴스가 없거나 Eureka 조회가 실패한 것은 메트릭과 PollInstances 의 로그에 있다.
+	if request.From(r).Target != "" && !errors.Is(err, upstream.ErrBusy) {
+		x.logFailure(log, r, status, err)
 	}
 	respond.JSON(w, status, respond.Error{Message: http.StatusText(status)})
 }
@@ -152,7 +157,7 @@ func newProxy() *httputil.ReverseProxy {
 func newTransport() *http.Transport {
 	return &http.Transport{
 		// Proxy 를 비워 HTTP_PROXY 를 따르지 않는다. ResponseHeaderTimeout 대신 exchange 가 멈춘 시간을 잰다.
-		DialContext:         trackDial((&net.Dialer{Timeout: upstreamConnectTimeout}).DialContext),
+		DialContext:         trackDial(dialUpstream),
 		MaxConnsPerHost:     upstreamMaxConns,
 		MaxIdleConnsPerHost: upstreamMaxConns,
 		IdleConnTimeout:     upstreamIdleTimeout,
@@ -188,6 +193,9 @@ func rewrite(pr *httputil.ProxyRequest) {
 	// 신원은 마지막에 쓴다. 먼저 쓰면 `Connection: X-User-Id` 로 지울 수 있다.
 	for _, name := range untrustedHeaders {
 		out.Header.Del(name)
+	}
+	if traceparent := tracing.Traceparent(pr.In.Context()); traceparent != "" {
+		out.Header.Set("Traceparent", traceparent)
 	}
 	if view.UserID != "" {
 		out.Header.Set("X-User-Id", view.UserID)

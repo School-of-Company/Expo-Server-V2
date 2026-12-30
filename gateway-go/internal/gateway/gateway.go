@@ -17,19 +17,20 @@ import (
 
 // New 는 요청 처리 파이프라인을 만든다. 각 단계는 다음 단계를 받아 감싸는 함수이고, 아래에서 위로 읽으면 실행 순서다.
 //
-//	enter → (#138 추적, 로그, 메트릭) → ready → (#136 CORS → 요청 제한) → (#139 문서) → auth.Require → health → forward
-func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger) (http.Handler, error) {
+//	enter(추적, 로그, 메트릭) → ready → (#136 CORS → 요청 제한) → (#139 문서) → auth.Require → health → forward
+func New(cfg *config.Config, lookup upstream.LookupFunc, log *slog.Logger, telemetry Telemetry) (http.Handler, error) {
 	verifier, err := auth.NewVerifier(cfg.JWTPublicKey)
 	if err != nil {
 		return nil, err
 	}
-	balancer := upstream.NewBalancer(lookup, cfg.Upstream, log.With("module", "Balancer"))
+	balancer := upstream.NewBalancer(lookup, cfg.Upstream, log.With("module", "Balancer"), telemetry.Metrics)
+	observer := &observer{telemetry, log, cfg.Docs}
 
-	handler := forward(balancer, newProxy(), log.With("module", "Proxy"))
+	handler := forward(balancer, newProxy(), log.With("module", "Proxy"), observer)
 	handler = health(handler)
 	handler = auth.Require(verifier, cfg.PublicPaths, handler)
 	handler = ready(handler)
-	return enter(cfg.Prefixes, handler), nil
+	return enter(cfg.Prefixes, observer, handler), nil
 }
 
 // NewServer 의 시간과 크기 제한은 Node 의 기본값과 같다. ReadTimeout 은 요청을 다 받으면 net/http 가 풀어서 응답과 SSE 를 끊지 않는다.
@@ -47,12 +48,18 @@ func NewServer(handler http.Handler, log *slog.Logger) *http.Server {
 	}
 }
 
-// enter 는 요청을 한 번 해석해 request.View 를 만든다. 뒤의 단계는 r.URL 을 읽지 않는다.
-func enter(prefixes map[string]string, next http.Handler) http.Handler {
+// enter 는 요청을 한 번 해석해 request.View 를 만들고 요청의 기록을 시작한다. 뒤의 단계는 r.URL 을 읽지 않는다.
+func enter(prefixes map[string]string, observer *observer, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodConnect {
 			panic(http.ErrAbortHandler) // 터널을 열지 않는다. Node 처럼 응답 없이 끊는다.
 		}
+		view, err := request.Parse(r)
+		view.App = resolve(prefixes, view.Path)
+		answer := &response{ResponseWriter: w, close: len(r.TransferEncoding) > 0}
+		r, observation := observer.begin(answer, r, view)
+		answer.request = r
+		defer observation.end()
 		// 켜지 않으면 net/http 가 응답 헤더를 보내기 전에 남은 요청 본문을 읽는다. 그러면 거부 응답이 본문을 기다리고,
 		// 서비스가 본문을 다 읽기 전에 답할 때 프록시가 보내던 본문을 가로챈다. 남은 본문은 응답을 보낸 뒤에 버린다.
 		if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
@@ -62,12 +69,11 @@ func enter(prefixes map[string]string, next http.Handler) http.Handler {
 		client := http.NewResponseController(w)
 		_ = client.SetWriteDeadline(time.Time{})
 		defer limitWrite(client)
-		w = &response{ResponseWriter: w, request: r, close: len(r.TransferEncoding) > 0}
+		w = answer
 		if r.RequestURI == "*" {
 			cannot(w, r.Method, "*")
 			return
 		}
-		view, err := request.Parse(r)
 		if decodeError, ok := errors.AsType[*request.DecodeError](err); ok {
 			respond.JSON(w, http.StatusBadRequest, respond.Error{Message: decodeError.Error(), Error: "Bad Request", StatusCode: http.StatusBadRequest})
 			return
@@ -76,7 +82,6 @@ func enter(prefixes map[string]string, next http.Handler) http.Handler {
 			refuse(w, http.StatusBadRequest)
 			return
 		}
-		view.App = resolve(prefixes, view.Path)
 		next.ServeHTTP(w, request.With(r, view))
 	})
 }
@@ -93,7 +98,11 @@ type response struct {
 	request *http.Request
 	// close 는 Transfer-Encoding 이 있는 요청에서 참이다. Content-Length 와 함께 오면 앞의 프록시와 요청의 끝을 다르게 볼 수 있는데,
 	// net/http 가 Content-Length 를 지워 구별할 수 없으므로 모두 답한 뒤 연결을 닫는다.
-	close bool
+	close   bool
+	traceID string
+
+	status int  // 보낸 상태 코드. 0 이면 아직 보내지 않았다
+	failed bool // 클라이언트에 쓰지 못했다
 }
 
 // Unwrap 은 http.ResponseController 가 원래 ResponseWriter 를 찾게 한다.
@@ -110,7 +119,27 @@ func (w *response) WriteHeader(status int) {
 	if w.close || draining(w.request) {
 		header.Set("Connection", "close")
 	}
+	header.Set("X-Trace-Id", w.traceID)
+	if w.status == 0 {
+		w.status = status
+	}
 	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *response) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	n, err := w.ResponseWriter.Write(p)
+	w.failed = w.failed || (err != nil && !errors.Is(err, http.ErrBodyNotAllowed)) // HEAD 의 본문은 원래 버린다
+	return n, err
+}
+
+// FlushError 는 http.ResponseController 가 부른다. 작은 조각은 여기서 처음 실패를 알 수 있다.
+func (w *response) FlushError() error {
+	err := http.NewResponseController(w.ResponseWriter).Flush()
+	w.failed = w.failed || err != nil
+	return err
 }
 
 // refuse 는 HTTP 로 읽을 수 없거나(400) 다 오지 않은(408) 요청을 Node 처럼 본문 없이 답하고 끊는다.
@@ -135,7 +164,7 @@ func resolve(prefixes map[string]string, path string) string {
 func ready(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case request.From(r).Path != "/ready" || (r.Method != http.MethodGet && r.Method != http.MethodHead):
+		case !isReady(r, request.From(r)):
 			next.ServeHTTP(w, r)
 		case draining(r):
 			respond.JSON(w, http.StatusServiceUnavailable, respond.Error{Message: "Service Unavailable"})
@@ -143,6 +172,10 @@ func ready(next http.Handler) http.Handler {
 			respond.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		}
 	})
+}
+
+func isReady(r *http.Request, view *request.View) bool {
+	return view.Path == "/ready" && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 }
 
 // health 는 `GET /health` 에 직접 답한다. 이 비교만 Express 라우팅처럼 대소문자를 구별하지 않는다.

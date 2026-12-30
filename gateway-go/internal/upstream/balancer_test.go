@@ -13,6 +13,7 @@ import (
 
 	"gateway-go/internal/config"
 	"gateway-go/internal/eureka"
+	"gateway-go/internal/metrics"
 )
 
 var (
@@ -51,7 +52,7 @@ func (f *fake) lookup(context.Context, string) ([]eureka.Instance, error) {
 func setup(t *testing.T, instances ...eureka.Instance) (*fake, *Balancer, *bytes.Buffer) {
 	f := &fake{instances: instances}
 	log := &bytes.Buffer{}
-	return f, NewBalancer(f.lookup, config.Upstream{AllowedPorts: config.PortRange{Min: 1, Max: 65535}}, slog.New(slog.NewTextHandler(log, nil))), log
+	return f, NewBalancer(f.lookup, config.Upstream{AllowedPorts: config.PortRange{Min: 1, Max: 65535}}, slog.New(slog.NewTextHandler(log, nil)), metrics.New()), log
 }
 
 func wantHost(t *testing.T, lb *Balancer, want string) {
@@ -151,7 +152,7 @@ func TestAppsAreIndependent(t *testing.T) {
 	lb := NewBalancer(func(_ context.Context, app string) ([]eureka.Instance, error) {
 		calls[app]++
 		return map[string][]eureka.Instance{"a": {a}, "b": {b}}[app], nil
-	}, config.Upstream{AllowedPorts: config.PortRange{Min: 1, Max: 65535}}, slog.New(slog.DiscardHandler))
+	}, config.Upstream{AllowedPorts: config.PortRange{Min: 1, Max: 65535}}, slog.New(slog.DiscardHandler), metrics.New())
 	for _, tc := range [][2]string{{"a", hostA}, {"b", hostB}, {"a", hostA}} {
 		if got, err := lb.Pick(t.Context(), tc[0]); got != tc[1] || err != nil {
 			t.Errorf("Pick(%s) = %q, %v", tc[0], got, err)
@@ -263,7 +264,7 @@ func TestBlockedLogDoesNotBlockOtherRequests(t *testing.T) {
 			return []eureka.Instance{{IPAddr: "169.254.169.254", Port: 1, Status: "UP"}}, nil
 		}
 		return []eureka.Instance{a}, nil
-	}, config.Upstream{AllowedPorts: config.PortRange{Min: 1, Max: 65535}}, slog.New(slog.NewTextHandler(w, nil)))
+	}, config.Upstream{AllowedPorts: config.PortRange{Min: 1, Max: 65535}}, slog.New(slog.NewTextHandler(w, nil)), metrics.New())
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer close(w.release)

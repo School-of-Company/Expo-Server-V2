@@ -20,6 +20,7 @@ import (
 
 	"gateway-go/internal/config"
 	"gateway-go/internal/eureka"
+	"gateway-go/internal/metrics"
 	"gateway-go/internal/upstream"
 )
 
@@ -104,7 +105,10 @@ type fixture struct {
 // newFixture 는 실제 서버 설정과 프록시를 메모리 네트워크에 띄운다. 인스턴스는 10.0.0.1:1, 10.0.0.2:2 순서다.
 func newFixture(t *testing.T, hosts ...host) *fixture {
 	log := &syncBuffer{}
-	logger := slog.New(slog.NewTextHandler(log, nil))
+	return newObservedFixture(t, log, slog.New(slog.NewTextHandler(log, nil)), Telemetry{Metrics: metrics.New()}, hosts...)
+}
+
+func newObservedFixture(t *testing.T, log *syncBuffer, logger *slog.Logger, telemetry Telemetry, hosts ...host) *fixture {
 	var list []eureka.Instance
 	byAddr := map[string]host{}
 	for i, h := range hosts {
@@ -113,12 +117,12 @@ func newFixture(t *testing.T, hosts ...host) *fixture {
 		byAddr[net.JoinHostPort(instance.IPAddr, strconv.Itoa(instance.Port))] = h
 	}
 	policy := config.Upstream{AllowedPorts: config.PortRange{Min: 1, Max: 65535}}
-	balancer := upstream.NewBalancer(func(context.Context, string) ([]eureka.Instance, error) { return list, nil }, policy, logger)
-	proxy := newProxy()
+	balancer := upstream.NewBalancer(func(context.Context, string) ([]eureka.Instance, error) { return list, nil }, policy, logger, telemetry.Metrics)
+	proxy, observer := newProxy(), &observer{telemetry, logger, nil}
 	transport := proxy.Transport.(*http.Transport)
 	transport.DialContext = trackDial(func(ctx context.Context, _, addr string) (net.Conn, error) { return byAddr[addr](ctx) })
 	f := &fixture{t: t, hosts: len(hosts), listener: newPipeListener(), balancer: balancer, log: log, stop: make(chan struct{}), stopped: make(chan struct{})}
-	f.server = NewServer(enter(map[string]string{"/": app}, ready(forward(balancer, proxy, logger))), logger)
+	f.server = NewServer(enter(map[string]string{"/": app}, observer, ready(forward(balancer, proxy, logger, observer))), logger)
 	go func() { _ = Serve(f.server, f.listener, f.stop, logger); close(f.stopped) }()
 	t.Cleanup(func() { f.server.Close(); transport.CloseIdleConnections(); time.Sleep(settle) })
 	return f
