@@ -7,26 +7,30 @@ import org.springframework.stereotype.Component
 import team.startup.expo.global.client.AdminUserClient
 import team.startup.expo.global.client.Downstream
 import team.startup.expo.global.client.DownstreamCircuitBreakers
+import team.startup.expo.global.client.InternalServiceClient
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
-import java.io.IOException
 
 @Component
 class AdminAuthorityClient(
     @Value("\${expo.standard.user-service-url:}") private val userServiceUrl: String,
     @Lazy private val users: AdminUserClient,
-    private val breakers: DownstreamCircuitBreakers,
+    breakers: DownstreamCircuitBreakers,
     private val mapper: ObjectMapper = ObjectMapper(),
-) {
+) : InternalServiceClient(
+        breakers,
+        notConfiguredMessage = UNAVAILABLE,
+        interruptedMessage = UNAVAILABLE,
+        unreachableMessage = UNAVAILABLE,
+    ) {
     fun requireCurrentAdmin(authorization: String) {
         isSuperAdmin(authorization)
     }
 
     fun isSuperAdmin(authorization: String): Boolean {
-        if (userServiceUrl.isBlank()) unavailable()
         try {
-            breakers.call(Downstream.USER, idempotent = true) { users.current(authorization) }.use { response ->
+            call(Downstream.USER, userServiceUrl, token = null, idempotent = true) { users.current(authorization) }.use { response ->
                 return when (response.status()) {
                     200 -> {
                         response.body()?.asInputStream()?.use { input ->
@@ -48,15 +52,14 @@ class AdminAuthorityClient(
                     }
                 }
             }
-        } catch (exception: IOException) {
-            unavailable()
         } catch (exception: JacksonException) {
-            unavailable()
-        } catch (exception: InterruptedException) {
-            Thread.currentThread().interrupt()
             unavailable()
         }
     }
 
-    private fun unavailable(): Nothing = throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "현재 관리자 권한을 확인할 수 없습니다.")
+    private fun unavailable(): Nothing = throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE)
+
+    private companion object {
+        const val UNAVAILABLE = "현재 관리자 권한을 확인할 수 없습니다."
+    }
 }

@@ -11,12 +11,12 @@ import team.startup.expo.global.client.ApplicationClient
 import team.startup.expo.global.client.Downstream
 import team.startup.expo.global.client.DownstreamCircuitBreakers
 import team.startup.expo.global.client.FormClient
+import team.startup.expo.global.client.InternalServiceClient
 import team.startup.expo.global.client.bodyText
 import team.startup.expo.global.client.header
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
-import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 
@@ -29,8 +29,13 @@ class ProgramPolicyClient(
     private val mapper: ObjectMapper,
     @Lazy private val applications: ApplicationClient,
     @Lazy private val forms: FormClient,
-    private val breakers: DownstreamCircuitBreakers,
-) {
+    breakers: DownstreamCircuitBreakers,
+) : InternalServiceClient(
+        breakers,
+        notConfiguredMessage = "프로그램 정책 내부 연동이 설정되지 않았습니다.",
+        interruptedMessage = "프로그램 정책 연동이 중단됐습니다.",
+        unreachableMessage = "프로그램 정책 서비스에 연결할 수 없습니다.",
+    ) {
     fun formValidator(): (ProgramDefinition) -> Unit {
         val forms = mutableMapOf<UUID, Result<ProgramForm>>()
         val capabilities = mutableMapOf<String, Result<Response>>()
@@ -221,26 +226,6 @@ class ProgramPolicyClient(
             response.header(PROMOTION_POLICY_HEADER) != POLICY_VERSION
         ) {
             throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "Application의 자동 승급 정책 지원 확인이 필요합니다.")
-        }
-    }
-
-    private fun call(
-        downstream: Downstream,
-        base: String,
-        token: String,
-        idempotent: Boolean = false,
-        block: () -> Response,
-    ): Response {
-        if (base.isBlank() || token.isBlank()) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "프로그램 정책 내부 연동이 설정되지 않았습니다.")
-        }
-        try {
-            return breakers.call(downstream, idempotent, block)
-        } catch (exception: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "프로그램 정책 연동이 중단됐습니다.")
-        } catch (exception: IOException) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "프로그램 정책 서비스에 연결할 수 없습니다.")
         }
     }
 
