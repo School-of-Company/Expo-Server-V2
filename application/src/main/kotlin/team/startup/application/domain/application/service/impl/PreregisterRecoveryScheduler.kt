@@ -6,6 +6,8 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ResponseStatusException
 import team.startup.application.domain.application.repository.PreregisterReservationRepository
+import team.startup.application.domain.application.repository.PreregisterSessionRepository
+import team.startup.application.domain.application.service.ReconcilePreregisterSessionService
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -16,6 +18,8 @@ class PreregisterRecoveryScheduler(
     private val workflow: PreregisterRegistrationWorkflow,
     private val gateway: RegistrationGateway,
     private val waitlist: PreregisterWaitlist,
+    private val sessions: PreregisterSessionRepository,
+    private val reconcile: ReconcilePreregisterSessionService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -66,6 +70,21 @@ class PreregisterRecoveryScheduler(
             if (delivered == false) {
                 failedExpos.add(expoId)
                 candidates = reservations.dueCounts(failedExpos).iterator()
+            }
+        }
+    }
+
+    // Ends admission blocks left behind by a lost confirmation or by a change that Expo no longer holds.
+    @Scheduled(
+        fixedDelayString = "\${application.registration.session-change-recovery-delay-ms:10000}",
+        initialDelayString = "\${application.registration.session-change-recovery-delay-ms:10000}",
+    )
+    fun reconcileChanges() {
+        sessions.pendingKeys().forEach { key ->
+            try {
+                reconcile.execute(key)
+            } catch (ex: Exception) {
+                log.warn("Defer preregister session change recovery with {}", ex.javaClass.simpleName)
             }
         }
     }

@@ -24,6 +24,7 @@ application:
   registration:
     recovery-delay-ms: 3600000
     waitlist-promotion-delay-ms: 3600000
+    session-change-recovery-delay-ms: 3600000
     expo-internal-token: test-expo-token
     form-internal-token: test-form-token
     user-internal-token: test-user-token

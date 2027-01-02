@@ -50,6 +50,8 @@ data class PreregisterSessionChangeRequest(
     val operation: PreregisterChangeOperation,
     @param:JsonProperty(required = true) val definitionChanged: Boolean,
     @field:Valid val definition: PreregisterSessionDefinition?,
+    @field:Schema(description = "Expo 변경 번호. 번호가 다르면 내용이 같아도 다른 변경이다. null은 번호를 보내지 않던 이전 Expo의 요청")
+    val changeId: UUID? = null,
 )
 
 data class PreparePreregisterSessionChangeCommand(

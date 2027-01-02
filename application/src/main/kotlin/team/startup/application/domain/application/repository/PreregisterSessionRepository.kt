@@ -10,6 +10,7 @@ import team.startup.application.domain.application.presentation.dto.ApplicationA
 import team.startup.application.domain.application.presentation.dto.PreregisterApplicationReceipt
 import team.startup.application.domain.application.presentation.dto.PreregisterSessionChangeRequest
 import team.startup.application.domain.application.presentation.dto.PreregisterSessionDefinition
+import team.startup.application.domain.application.presentation.dto.PreregisterSessionKey
 import team.startup.application.domain.application.service.impl.ParticipantRegistration
 import tools.jackson.databind.ObjectMapper
 import java.util.UUID
@@ -262,6 +263,11 @@ class PreregisterSessionRepository(
                 rows.singleOrNull()
             }
 
+    fun pendingKeys(): List<PreregisterSessionKey> =
+        jdbc.query("SELECT expo_id, session_id FROM tb_preregister_session_change WHERE NOT completed") { rs, _ ->
+            PreregisterSessionKey(rs.getObject(1, UUID::class.java), rs.getLong(2))
+        }
+
     fun prepare(
         expoId: UUID,
         sessionId: Long,
@@ -274,6 +280,20 @@ class PreregisterSessionRepository(
             sessionId,
             revision,
             mapper.writeValueAsString(request),
+        )
+    }
+
+    // The row is deleted, not completed, so the same revision can be approved again later.
+    fun release(
+        expoId: UUID,
+        sessionId: Long,
+        revision: Long,
+    ) {
+        jdbc.update(
+            "DELETE FROM tb_preregister_session_change WHERE expo_id = ? AND session_id = ? AND revision = ? AND NOT completed",
+            expoId,
+            sessionId,
+            revision,
         )
     }
 
