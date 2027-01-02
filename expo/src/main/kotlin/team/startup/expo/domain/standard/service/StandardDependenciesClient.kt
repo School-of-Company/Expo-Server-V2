@@ -1,6 +1,5 @@
 package team.startup.expo.domain.standard.service
 
-import feign.Response
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Lazy
 import org.springframework.http.HttpStatus
@@ -9,11 +8,11 @@ import team.startup.expo.global.attendance.ProgramAttendanceClient
 import team.startup.expo.global.client.ApplicationClient
 import team.startup.expo.global.client.Downstream
 import team.startup.expo.global.client.DownstreamCircuitBreakers
+import team.startup.expo.global.client.InternalServiceClient
 import team.startup.expo.global.client.StandardUserClient
 import team.startup.expo.global.client.bodyText
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.databind.ObjectMapper
-import java.io.IOException
 
 @Component
 class StandardDependenciesClient(
@@ -25,8 +24,13 @@ class StandardDependenciesClient(
     private val attendances: ProgramAttendanceClient,
     @Lazy private val users: StandardUserClient,
     @Lazy private val applications: ApplicationClient,
-    private val breakers: DownstreamCircuitBreakers,
-) {
+    breakers: DownstreamCircuitBreakers,
+) : InternalServiceClient(
+        breakers,
+        notConfiguredMessage = "일반 프로그램 내부 연동이 설정되지 않았습니다.",
+        interruptedMessage = "일반 프로그램 내부 연동이 중단됐습니다.",
+        unreachableMessage = "일반 프로그램 내부 서비스에 연결할 수 없습니다.",
+    ) {
     fun resolveParticipant(
         expoId: String,
         phoneNumber: String,
@@ -96,26 +100,6 @@ class StandardDependenciesClient(
             badResponse("Application")
         }
         attendances.deleteStandard(programId)
-    }
-
-    private fun call(
-        downstream: Downstream,
-        baseUrl: String,
-        token: String,
-        idempotent: Boolean = false,
-        block: () -> Response,
-    ): Response {
-        if (baseUrl.isBlank() || token.isBlank()) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "일반 프로그램 내부 연동이 설정되지 않았습니다.")
-        }
-        try {
-            return breakers.call(downstream, idempotent, block)
-        } catch (exception: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "일반 프로그램 내부 연동이 중단됐습니다.")
-        } catch (exception: IOException) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "일반 프로그램 내부 서비스에 연결할 수 없습니다.")
-        }
     }
 
     private fun <T> decode(

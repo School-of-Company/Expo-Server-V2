@@ -1,6 +1,5 @@
 package team.startup.expo.domain.training.service
 
-import feign.Response
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Lazy
 import org.springframework.http.HttpStatus
@@ -9,13 +8,13 @@ import org.springframework.stereotype.Component
 import team.startup.expo.global.attendance.ProgramAttendanceClient
 import team.startup.expo.global.client.Downstream
 import team.startup.expo.global.client.DownstreamCircuitBreakers
+import team.startup.expo.global.client.InternalServiceClient
 import team.startup.expo.global.client.PublicFormClient
 import team.startup.expo.global.client.TrainingApplicationClient
 import team.startup.expo.global.client.TrainingUserClient
 import team.startup.expo.global.client.bodyText
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.databind.ObjectMapper
-import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 
@@ -31,13 +30,14 @@ class TrainingDependenciesClient(
     @Lazy private val users: TrainingUserClient,
     @Lazy private val applications: TrainingApplicationClient,
     @Lazy private val forms: PublicFormClient,
-    private val breakers: DownstreamCircuitBreakers,
-) {
-    fun requireApplicationConfiguration() {
-        if (applicationServiceUrl.isBlank() || applicationToken.isBlank()) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "연수 프로그램 내부 연동이 설정되지 않았습니다.")
-        }
-    }
+    breakers: DownstreamCircuitBreakers,
+) : InternalServiceClient(
+        breakers,
+        notConfiguredMessage = "연수 프로그램 내부 연동이 설정되지 않았습니다.",
+        interruptedMessage = "연수 프로그램 내부 연동이 중단됐습니다.",
+        unreachableMessage = "연수 프로그램 내부 서비스에 연결할 수 없습니다.",
+    ) {
+    fun requireApplicationConfiguration() = requireConfigured(applicationServiceUrl, applicationToken)
 
     fun traineePhoneNumber(
         expoId: String,
@@ -83,7 +83,7 @@ class TrainingDependenciesClient(
     fun traineePreFormPeriod(expoId: String): FormPeriod {
         // 공개 폼 조회라 내부 토큰을 보내지 않는다(GetExpoValidationServiceImpl과 같은 경로)
         val response =
-            call(Downstream.FORM, formServiceUrl, "", idempotent = true, internal = false) {
+            call(Downstream.FORM, formServiceUrl, token = null, idempotent = true) {
                 forms.lookup("forms", expoId, "TRAINEE", "PRE", MediaType.APPLICATION_JSON_VALUE)
             }
         if (response.status() == 404) throw ExpectedException(HttpStatus.NOT_FOUND, "폼을 찾을 수 없습니다.")
@@ -247,27 +247,6 @@ class TrainingDependenciesClient(
             badResponse("Application")
         }
         attendances.deleteTraining(programId)
-    }
-
-    private fun call(
-        downstream: Downstream,
-        baseUrl: String,
-        token: String,
-        idempotent: Boolean = false,
-        internal: Boolean = true,
-        block: () -> Response,
-    ): Response {
-        if (baseUrl.isBlank() || (internal && token.isBlank())) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "연수 프로그램 내부 연동이 설정되지 않았습니다.")
-        }
-        try {
-            return breakers.call(downstream, idempotent, block)
-        } catch (exception: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "연수 프로그램 내부 연동이 중단됐습니다.")
-        } catch (exception: IOException) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "연수 프로그램 내부 서비스에 연결할 수 없습니다.")
-        }
     }
 
     private fun <T> decode(

@@ -9,10 +9,10 @@ import team.startup.expo.domain.expo.presentation.dto.response.PreregisterSessio
 import team.startup.expo.global.client.ApplicationClient
 import team.startup.expo.global.client.Downstream
 import team.startup.expo.global.client.DownstreamCircuitBreakers
+import team.startup.expo.global.client.InternalServiceClient
 import team.startup.expo.global.client.bodyText
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.databind.ObjectMapper
-import java.io.IOException
 
 @Component
 class PreregisterSessionChangesClient(
@@ -20,28 +20,26 @@ class PreregisterSessionChangesClient(
     @Value("\${APPLICATION_INTERNAL_TOKEN:}") private val internalToken: String,
     private val mapper: ObjectMapper,
     @Lazy private val applications: ApplicationClient,
-    private val breakers: DownstreamCircuitBreakers,
-) {
+    breakers: DownstreamCircuitBreakers,
+) : InternalServiceClient(
+        breakers,
+        notConfiguredMessage = "회차 변경 내부 연동이 설정되지 않았습니다.",
+        interruptedMessage = "회차 변경 요청이 중단됐습니다.",
+        unreachableMessage = "신청 서비스에 연결할 수 없습니다.",
+    ) {
     fun reconcile(
         expoId: String,
         sessionId: Long,
     ) {
-        if (applicationUrl.isBlank() || internalToken.isBlank()) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "회차 변경 내부 연동이 설정되지 않았습니다.")
+        val response =
+            call(Downstream.APPLICATION, applicationUrl, internalToken, interruptedMessage = "회차 변경 확인이 중단됐습니다.") {
+                applications.reconcile(expoId, sessionId)
+            }
+        if (response.status() == 409 || (response.status() == 200 && response.bodyText().trim() == "false")) {
+            throw ExpectedException(HttpStatus.CONFLICT, "회차 변경 확인이 완료되지 않았습니다. 변경 재시도를 실행해 주세요.")
         }
-        try {
-            val response = breakers.call(Downstream.APPLICATION) { applications.reconcile(expoId, sessionId) }
-            if (response.status() == 409 || (response.status() == 200 && response.bodyText().trim() == "false")) {
-                throw ExpectedException(HttpStatus.CONFLICT, "회차 변경 확인이 완료되지 않았습니다. 변경 재시도를 실행해 주세요.")
-            }
-            if (response.status() != 200 || response.bodyText().trim() != "true") {
-                throw ExpectedException(HttpStatus.BAD_GATEWAY, "신청 서비스 회차 변경 확인 응답이 올바르지 않습니다.")
-            }
-        } catch (exception: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "회차 변경 확인이 중단됐습니다.")
-        } catch (exception: IOException) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "신청 서비스에 연결할 수 없습니다.")
+        if (response.status() != 200 || response.bodyText().trim() != "true") {
+            throw ExpectedException(HttpStatus.BAD_GATEWAY, "신청 서비스 회차 변경 확인 응답이 올바르지 않습니다.")
         }
     }
 
@@ -88,19 +86,7 @@ class PreregisterSessionChangesClient(
         }
     }
 
-    private fun put(block: () -> Response): Response {
-        if (applicationUrl.isBlank() || internalToken.isBlank()) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "회차 변경 내부 연동이 설정되지 않았습니다.")
-        }
-        try {
-            return breakers.call(Downstream.APPLICATION, block = block)
-        } catch (exception: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "회차 변경 요청이 중단됐습니다.")
-        } catch (exception: IOException) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "신청 서비스에 연결할 수 없습니다.")
-        }
-    }
+    private fun put(block: () -> Response): Response = call(Downstream.APPLICATION, applicationUrl, internalToken, block = block)
 
     private data class Change(
         val operation: String,

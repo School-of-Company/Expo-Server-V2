@@ -8,10 +8,10 @@ import org.springframework.stereotype.Component
 import team.startup.expo.global.client.AttentionClient
 import team.startup.expo.global.client.Downstream
 import team.startup.expo.global.client.DownstreamCircuitBreakers
+import team.startup.expo.global.client.InternalServiceClient
 import team.startup.expo.global.client.bodyText
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.databind.ObjectMapper
-import java.io.IOException
 import java.time.LocalTime
 import java.time.format.DateTimeParseException
 
@@ -21,13 +21,14 @@ class ProgramAttendanceClient(
     @Value("\${expo.attention.internal-token:}") private val internalToken: String,
     private val mapper: ObjectMapper,
     @Lazy private val attention: AttentionClient,
-    private val breakers: DownstreamCircuitBreakers,
-) {
-    fun requireConfiguration() {
-        if (serviceUrl.isBlank() || internalToken.isBlank()) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "출석 내부 연동이 설정되지 않았습니다.")
-        }
-    }
+    breakers: DownstreamCircuitBreakers,
+) : InternalServiceClient(
+        breakers,
+        notConfiguredMessage = "출석 내부 연동이 설정되지 않았습니다.",
+        interruptedMessage = "출석 내부 연동이 중단됐습니다.",
+        unreachableMessage = "출석 서비스에 연결할 수 없습니다.",
+    ) {
+    fun requireConfiguration() = requireConfigured(serviceUrl, internalToken)
 
     fun deleteStandard(programId: Long) = delete { attention.deleteStandard(programId) }
 
@@ -36,16 +37,8 @@ class ProgramAttendanceClient(
     fun deleteExpo(expoId: String) = delete { attention.deleteExpo(expoId) }
 
     private fun delete(block: () -> Response) {
-        requireConfiguration()
-        try {
-            if (breakers.call(Downstream.ATTENTION, block = block).status() != 204) {
-                throw ExpectedException(HttpStatus.BAD_GATEWAY, "출석 서비스 삭제 응답을 확인할 수 없습니다.")
-            }
-        } catch (exception: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "출석 내부 연동이 중단됐습니다.")
-        } catch (exception: IOException) {
-            throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "출석 서비스에 연결할 수 없습니다.")
+        if (call(Downstream.ATTENTION, serviceUrl, internalToken, block = block).status() != 204) {
+            throw ExpectedException(HttpStatus.BAD_GATEWAY, "출석 서비스 삭제 응답을 확인할 수 없습니다.")
         }
     }
 
@@ -87,16 +80,7 @@ class ProgramAttendanceClient(
         type: Class<Array<T>>,
         block: () -> Response,
     ): List<T> {
-        requireConfiguration()
-        val response =
-            try {
-                breakers.call(Downstream.ATTENTION, idempotent = true, block)
-            } catch (exception: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "출석 내부 연동이 중단됐습니다.")
-            } catch (exception: IOException) {
-                throw ExpectedException(HttpStatus.SERVICE_UNAVAILABLE, "출석 서비스에 연결할 수 없습니다.")
-            }
+        val response = call(Downstream.ATTENTION, serviceUrl, internalToken, idempotent = true, block = block)
         if (response.status() != 200) throw ExpectedException(HttpStatus.BAD_GATEWAY, "Attention 서비스 응답을 확인할 수 없습니다.")
         return try {
             mapper.readValue(response.bodyText(), type)?.toList()?.takeIf { values -> values.none { (it as Any?) == null } } ?: invalid()
