@@ -141,6 +141,7 @@ class SecurityConfig {
                         HttpMethod.GET,
                         "/internal/expo/{expo_id}/preregister-sessions",
                         "/internal/expo/{expo_id}/preregister-sessions/{session_id}",
+                        "/internal/expo/{expo_id}/preregister-sessions/{session_id}/pending-change",
                     ).hasAuthority(InternalTokenFilter.INTERNAL_AUTHORITY)
                     .requestMatchers(HttpMethod.GET, *ApiPaths.publicExpoGetPaths)
                     .permitAll()

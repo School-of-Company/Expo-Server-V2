@@ -47,7 +47,15 @@ class ApplyPreregisterSessionChangeServiceImpl(
             }
         val definition = pending.definitionJson?.let { mapper.readValue(it, PreregisterSessionResponse::class.java) }
         try {
-            changes.prepare(expoId, sessionId, pending.nextRevision, pending.operation.name, pending.definitionChanged, definition)
+            changes.prepare(
+                expoId,
+                sessionId,
+                pending.nextRevision,
+                pending.operation.name,
+                pending.definitionChanged,
+                definition,
+                changeId,
+            )
         } catch (exception: ExpectedException) {
             if (exception.status == HttpStatus.CONFLICT) {
                 transactions.executeWithoutResult {

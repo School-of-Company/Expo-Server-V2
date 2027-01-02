@@ -13,6 +13,7 @@ import team.startup.expo.global.client.bodyText
 import team.startup.expo.global.exception.ExpectedException
 import tools.jackson.databind.ObjectMapper
 import java.io.IOException
+import java.util.UUID
 
 @Component
 class PreregisterSessionChangesClient(
@@ -53,6 +54,7 @@ class PreregisterSessionChangesClient(
         operation: String,
         definitionChanged: Boolean,
         definition: PreregisterSessionResponse?,
+        changeId: UUID,
     ) {
         val response =
             put {
@@ -60,7 +62,7 @@ class PreregisterSessionChangesClient(
                     expoId,
                     sessionId,
                     nextRevision,
-                    mapper.writeValueAsString(Change(operation, definitionChanged, definition)),
+                    mapper.writeValueAsString(Change(operation, definitionChanged, definition, changeId)),
                 )
             }
         when (response.status()) {
@@ -106,5 +108,6 @@ class PreregisterSessionChangesClient(
         val operation: String,
         val definitionChanged: Boolean,
         val definition: PreregisterSessionResponse?,
+        val changeId: UUID,
     )
 }
