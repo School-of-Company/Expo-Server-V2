@@ -7,8 +7,10 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import team.startup.expo.domain.expo.presentation.dto.response.PreregisterSessionPendingChangeResponse
 import team.startup.expo.domain.expo.presentation.dto.response.PreregisterSessionResponse
 import team.startup.expo.domain.expo.service.GetInternalPreregisterSessionListService
+import team.startup.expo.domain.expo.service.GetInternalPreregisterSessionPendingChangeService
 import team.startup.expo.domain.expo.service.GetInternalPreregisterSessionService
 import team.startup.expo.global.swagger.ApiConflictError
 import team.startup.expo.global.swagger.ApiInputError
@@ -19,6 +21,7 @@ import team.startup.expo.global.swagger.ApiNotFoundError
 class InternalPreregisterSessionController(
     private val list: GetInternalPreregisterSessionListService,
     private val get: GetInternalPreregisterSessionService,
+    private val pendingChange: GetInternalPreregisterSessionPendingChangeService,
 ) {
     @Operation(summary = "신청 서비스용 회차 정의 목록", description = "X-Internal-Token 필요. 삭제 중인 박람회는 409를 반환합니다.")
     @GetMapping
@@ -39,4 +42,17 @@ class InternalPreregisterSessionController(
         @PathVariable("expo_id") expoId: String,
         @PathVariable("session_id") sessionId: Long,
     ): ResponseEntity<PreregisterSessionResponse> = ResponseEntity.ok(get.execute(expoId, sessionId))
+
+    @Operation(
+        summary = "신청 서비스용 진행 중인 회차 변경 번호",
+        description = "번호가 한 번 사라지면 다시 나오지 않습니다. 신청 서비스는 이 값을 먼저 읽고 회차 정의를 나중에 읽어 남은 접수 차단을 풉니다.",
+    )
+    @GetMapping("/{session_id}/pending-change")
+    @ApiResponse(responseCode = "200", description = "처리 성공")
+    @ApiInputError
+    @ApiNotFoundError
+    fun pendingChange(
+        @PathVariable("expo_id") expoId: String,
+        @PathVariable("session_id") sessionId: Long,
+    ): ResponseEntity<PreregisterSessionPendingChangeResponse> = ResponseEntity.ok(pendingChange.execute(expoId, sessionId))
 }

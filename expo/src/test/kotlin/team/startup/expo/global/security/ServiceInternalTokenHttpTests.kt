@@ -158,7 +158,7 @@ class ServiceInternalTokenHttpTests {
             "application" to { standard.applications(1) },
             "user" to { training.resolveTrainee("expo", "training") },
             "application" to { training.applications(1) },
-            "application" to { preregister.prepare("expo", 1, 2, "UPDATE", true, null) },
+            "application" to { preregister.prepare("expo", 1, 2, "UPDATE", true, null, UUID.randomUUID()) },
             "application" to { preregister.adoptWaitingCapacity("expo", 1, 0) },
             "form" to { policy.formValidator()(definition()) },
             "application" to { policy.prepare("expo", UUID.randomUUID(), payload()) },
