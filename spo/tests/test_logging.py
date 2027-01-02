@@ -1,8 +1,11 @@
+import asyncio
 import json
 import logging
 import sys
 
-from spo.logging import JsonFormatter, module_of
+import httpx2
+
+from spo.logging import JsonFormatter, configure_logging, module_of
 
 
 def test_module_of_uses_feature_for_our_code_and_parent_for_others():
@@ -37,3 +40,22 @@ def test_stack_trace_starts_with_exception_name():
         record = logging.LogRecord("spo.health", logging.ERROR, __file__, 1, "x", (), sys.exc_info())
     stack = json.loads(JsonFormatter().format(record))["stack_trace"]
     assert stack.startswith("ValueError: 잘못된 값\nTraceback (most recent call last):")
+
+
+def test_outgoing_request_urls_are_not_logged(monkeypatch, capsys):
+    root, http = logging.getLogger(), logging.getLogger("httpx2")
+    monkeypatch.setattr(root, "handlers", [])
+    monkeypatch.setattr(root, "level", root.level)
+    monkeypatch.setattr(http, "level", http.level)
+    configure_logging()
+    logging.getLogger("spo.probe").info("보임")
+
+    async def call() -> None:
+        transport = httpx2.MockTransport(lambda _: httpx2.Response(200))
+        async with httpx2.AsyncClient(transport=transport) as client:
+            await client.get("http://provider/x", params={"cursor": "secret-cursor"})
+
+    asyncio.run(call())
+    out = capsys.readouterr().out
+    assert "보임" in out
+    assert "secret-cursor" not in out

@@ -48,3 +48,5 @@ def configure_logging() -> None:
         logging.getLogger(name).handlers = []
         logging.getLogger(name).propagate = True
     logging.getLogger("uvicorn.access").disabled = True
+    # httpx2는 요청마다 쿼리 문자열이 든 전체 URL을 INFO로 찍는다
+    logging.getLogger("httpx2").setLevel(logging.WARNING)

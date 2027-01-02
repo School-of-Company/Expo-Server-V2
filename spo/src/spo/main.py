@@ -2,11 +2,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import asyncpg
+import httpx2
 from fastapi import FastAPI
 
 from spo.access_log import AccessLogMiddleware
 from spo.auth.jwt import load_public_key
 from spo.auth.middleware import AdminAuthMiddleware
+from spo.clients.expo import ExpoApi
+from spo.clients.form import FormApi
 from spo.config import Settings
 from spo.exceptions import install_error_handlers
 from spo.health.router import router as health_router
@@ -15,6 +18,8 @@ from spo.health.router import router as health_router
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     public_key = load_public_key(settings.jwt_public_key)
+
+    timeout = httpx2.Timeout(settings.client_read_timeout, connect=settings.client_connect_timeout)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -29,7 +34,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             max_size=5,
         )
         try:
-            yield
+            async with (
+                ExpoApi(settings.expo_service_url, settings.expo_internal_token, timeout) as app.state.expo_api,
+                FormApi(settings.form_service_url, settings.form_internal_token, timeout) as app.state.form_api,
+            ):
+                yield
         finally:
             await app.state.db.close()
 
