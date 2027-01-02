@@ -1,4 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 SERVICE_NAME = "expo-spo-server"
 
@@ -23,3 +24,15 @@ class Settings(BaseSettings):
 
     # 요청 1건당 접근 로그 1줄(module=HttpAccess)
     logging_http_access_enabled: bool = True
+
+    @property
+    def database_url(self) -> URL:
+        # 문자열로 이어 붙이면 비밀번호의 @, %, / 에서 깨지므로 URL.create로 만든다
+        return URL.create(
+            "postgresql+asyncpg",
+            username=self.postgres_user,
+            password=self.postgres_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )

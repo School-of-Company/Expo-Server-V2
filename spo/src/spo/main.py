@@ -1,8 +1,8 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-import asyncpg
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from spo.access_log import AccessLogMiddleware
 from spo.auth.jwt import load_public_key
@@ -19,19 +19,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 기동 때 DB에 붙지 않는다. 연결은 처음 쓸 때 맺어 DB가 늦게 떠도 liveness는 살아 있다
-        app.state.db = await asyncpg.create_pool(
-            host=settings.postgres_host,
-            port=settings.postgres_port,
-            database=settings.postgres_db,
-            user=settings.postgres_user,
-            password=settings.postgres_password,
-            min_size=0,
-            max_size=5,
-        )
+        # pool_pre_ping: DB가 재시작돼 끊긴 연결을 꺼내면 버리고 새로 맺는다
+        app.state.db = create_async_engine(settings.database_url, pool_size=5, max_overflow=0, pool_pre_ping=True)
         try:
             yield
         finally:
-            await app.state.db.close()
+            await app.state.db.dispose()
 
     app = FastAPI(title="expo-spo-server", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     install_error_handlers(app)

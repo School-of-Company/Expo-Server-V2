@@ -1,5 +1,6 @@
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import make_url
 
 from spo.config import Settings
 
@@ -25,3 +26,16 @@ def test_validation_error_does_not_contain_setting_values(monkeypatch):
     assert "server_port" in str(error.value)
     assert "SECRETKEYVALUE" not in str(error.value)
     assert "not-a-port" not in str(error.value)
+
+
+def test_database_url_keeps_special_characters_in_password():
+    settings = Settings(
+        _env_file=None,
+        postgres_host="localhost",
+        postgres_port=35433,
+        postgres_db="expo_spo",
+        postgres_password="p@ss/w%rd:1",
+    )
+    url = make_url(settings.database_url.render_as_string(hide_password=False))
+    assert url.password == "p@ss/w%rd:1"
+    assert (url.host, url.port, url.database) == ("localhost", 35433, "expo_spo")
