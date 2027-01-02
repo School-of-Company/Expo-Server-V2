@@ -94,7 +94,10 @@ class PreregisterSessionChangeController(
         @Valid @RequestBody request: PreregisterSessionChangeRequest,
     ) = prepare.execute(PreparePreregisterSessionChangeCommand(expoId, sessionId, nextRevision, request))
 
-    @Operation(summary = "Expo 관찰 결과로 미완료 회차 변경 복구", description = "false이면 접수 차단을 유지합니다. TTL로 해제하지 않습니다.")
+    @Operation(
+        summary = "Expo 관찰 결과로 미완료 회차 변경 복구",
+        description = "false이면 접수 차단을 유지합니다. Expo가 저장했거나 포기한 변경의 차단만 풀고, TTL로 해제하지 않습니다.",
+    )
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "조회 또는 처리 결과"),

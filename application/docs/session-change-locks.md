@@ -39,3 +39,18 @@
 적용 경로: `PUT /internal/expos/{expoId}/preregister-sessions/{sessionId}/changes/{nextRevision}`, `PUT /internal/expos/{expoId}/program-changes/{changeId}`와 `/guardian-policy`.
 
 프로그램 시간 잠금은 운영 동작을 바꾼다. 행사 직전 시간 조정이 필요하면 별도 경로가 필요하다.
+
+## 사전등록 회차 접수 차단 풀기
+
+회차 변경 승인(`PUT .../changes/{nextRevision}`)은 접수를 막는다. 막음은 아래 두 경우에만 풀고, 시간이 지났다는 이유로는 풀지 않는다.
+
+| Expo 상태 | 처리 |
+| --- | --- |
+| 정의가 승인한 내용과 같다 | 변경을 완료하고 막음을 푼다 |
+| 막음의 `changeId`를 더는 갖고 있지 않고, 정의도 이전 버전이다 | Expo가 포기한 변경이다. 막음만 지운다 |
+| 그 밖의 경우, 또는 Expo가 답하지 못한 경우 | 막음을 유지한다 |
+
+- Expo는 변경마다 새 `changeId`를 보낸다. 내용이 같아도 번호가 다르면 409다. 늦게 도착한 옛 요청과 다시 시작한 변경을 구분하기 위해서다.
+- 판단할 때는 `GET /internal/expo/{id}/preregister-sessions/{sid}/pending-change`를 먼저, 회차 정의를 나중에 읽는다. Expo가 지운 번호는 다시 나오지 않으므로 이 순서에서만 결과가 확정된다. 순서를 바꾸면 저장 중인 변경의 막음을 풀 수 있다.
+- `reconciliation` 호출과 `PreregisterRecoveryScheduler.reconcileChanges`(기본 10초)가 같은 판단을 쓴다. 포기된 막음을 풀면 `Release preregister session block abandoned by Expo` 경고를 남긴다.
+- 배포 순서는 상관없다. 한쪽만 새 버전이면 포기된 막음은 이전처럼 남고, 둘 다 새 버전이 되면 풀린다. `changeId` 없이 남은 옛 막음은 Expo에 진행 중인 변경이 하나도 없을 때만 푼다.

@@ -35,17 +35,7 @@ class PreregisterSessionGateway(
         }
         val response =
             try {
-                circuits.send(
-                    Downstream.EXPO,
-                    client,
-                    HttpRequest
-                        .newBuilder(URI.create("${baseUrl.trimEnd('/')}/internal/expo/$expoId/preregister-sessions/$sessionId"))
-                        .timeout(Duration.ofSeconds(8))
-                        .header("X-Internal-Token", token)
-                        .GET()
-                        .build(),
-                    HttpResponse.BodyHandlers.ofString(),
-                )
+                get("$expoId/preregister-sessions/$sessionId")
             } catch (exception: Exception) {
                 if (exception is InterruptedException) Thread.currentThread().interrupt()
                 throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "회차 정의를 조회할 수 없습니다.", exception)
@@ -80,4 +70,43 @@ class PreregisterSessionGateway(
             }
         }
     }
+
+    // null means Expo did not answer clearly (older Expo, failure, malformed body), so the caller must keep the block.
+    @Transactional(propagation = Propagation.NEVER)
+    fun pendingChange(
+        expoId: UUID,
+        sessionId: Long,
+    ): ExpoPendingChange? =
+        try {
+            val response = get("$expoId/preregister-sessions/$sessionId/pending-change")
+            mapper
+                .takeIf { response.statusCode() == 200 }
+                ?.readTree(response.body())
+                ?.get("changeId")
+                ?.let { ExpoPendingChange(if (it.isNull) null else UUID.fromString(it.asString())) }
+        } catch (exception: Exception) {
+            if (exception is InterruptedException) Thread.currentThread().interrupt()
+            null
+        }
+
+    private fun get(path: String): HttpResponse<String> =
+        circuits.send(
+            Downstream.EXPO,
+            client,
+            HttpRequest
+                .newBuilder(URI.create("${baseUrl.trimEnd('/')}/internal/expo/$path"))
+                .timeout(Duration.ofSeconds(8))
+                .header("X-Internal-Token", token)
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+}
+
+// The change Expo still holds for a session; changeId is null when it holds none.
+data class ExpoPendingChange(
+    val changeId: UUID?,
+) {
+    // A block without an ID came from an Expo that sent none, so any change Expo still holds may own it.
+    fun abandoned(blockedBy: UUID?): Boolean = if (blockedBy == null) changeId == null else changeId != blockedBy
 }
